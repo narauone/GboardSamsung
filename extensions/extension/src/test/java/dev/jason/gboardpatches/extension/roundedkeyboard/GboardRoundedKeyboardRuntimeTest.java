@@ -3,14 +3,17 @@ package dev.jason.gboardpatches.extension.roundedkeyboard;
 import android.content.Context;
 import android.content.SharedPreferences;
 
+import org.junit.After;
 import org.junit.Assert;
 import org.junit.Before;
 import org.junit.Test;
 import org.junit.runner.RunWith;
 import org.robolectric.RobolectricTestRunner;
 import org.robolectric.RuntimeEnvironment;
+import org.robolectric.util.ReflectionHelpers;
 
 import dev.jason.gboardpatches.extension.R;
+import dev.jason.gboardpatches.extension.flagsettings.GboardFlagRuntimeContext;
 import dev.jason.gboardpatches.extension.settings.GboardPatchesSettings;
 import dev.jason.gboardpatches.extension.settings.GboardSettingsText;
 
@@ -24,8 +27,15 @@ public final class GboardRoundedKeyboardRuntimeTest {
     private Context context;
     private SharedPreferences preferences;
 
+    @After
+    public void clearRuntimeContext() {
+        // Robolectric supplies a different Application for each test.
+        ReflectionHelpers.setStaticField(GboardFlagRuntimeContext.class, "applicationContext", null);
+    }
+
     @Before
     public void setUp() {
+        clearRuntimeContext();
         context = RuntimeEnvironment.getApplication();
         preferences = context.getSharedPreferences(
                 GboardPatchesSettings.PREF_FILE,
