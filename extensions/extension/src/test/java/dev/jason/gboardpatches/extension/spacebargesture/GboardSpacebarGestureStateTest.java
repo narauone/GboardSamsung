@@ -8,6 +8,35 @@ public final class GboardSpacebarGestureStateTest {
     private static final float TOUCH_SLOP = 24.0f; // 8dp; MIN_SWIPE_SLOP_DP = 16dp => 48px threshold.
 
     @Test
+    public void searchCancelsOnceAndDrainsMovesAndReleaseWithoutComposing() {
+        GboardSpacebarGestureState state = new GboardSpacebarGestureState();
+        state.beginSpaceTracking(0, 500f, 1800f, 1000L);
+        GboardSpacebarGestureState.LongPressResult result = state.onLongPressTimeout(true);
+        Assert.assertTrue(result.activated);
+        Assert.assertTrue(result.sendCancel);
+        Assert.assertFalse(result.finishComposing);
+        Assert.assertFalse(state.onLongPressTimeout(true).activated);
+        Assert.assertSame(GboardSpacebarGestureState.MoveResult.CONSUMED_NO_OP,
+                state.onMove(0, 900f, 1800f, DENSITY, TOUCH_SLOP, 1400L));
+        Assert.assertTrue(state.onUpOrCancel());
+        Assert.assertEquals(GboardSpacebarGestureState.State.IDLE, state.getState());
+    }
+
+    @Test
+    public void twoTapsPassThroughAndSwipeWinsBeforeSearchTimeout() {
+        GboardSpacebarGestureState state = new GboardSpacebarGestureState();
+        for (long time : new long[] {1000L, 1120L}) {
+            state.beginSpaceTracking(0, 500f, 1800f, time);
+            Assert.assertFalse(state.onUpOrCancel());
+            Assert.assertFalse(state.onLongPressTimeout(true).activated);
+        }
+        state.beginSpaceTracking(0, 500f, 1800f, 1300L);
+        Assert.assertEquals(GboardSpacebarGestureState.LanguageDirection.NEXT,
+                state.onMove(0, 590f, 1800f, DENSITY, TOUCH_SLOP, 1350L).languageDirection);
+        Assert.assertFalse(state.onLongPressTimeout(true).activated);
+    }
+
+    @Test
     public void shortTapDoesNotConsumeAndResetsToIdle() {
         GboardSpacebarGestureState state = new GboardSpacebarGestureState();
         state.beginSpaceTracking(0, 500f, 1800f, 1000L);

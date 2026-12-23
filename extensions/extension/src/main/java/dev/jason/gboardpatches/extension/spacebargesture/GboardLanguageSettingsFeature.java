@@ -3,8 +3,12 @@ package dev.jason.gboardpatches.extension.spacebargesture;
 import android.content.Context;
 import android.util.Log;
 
+import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
 
 import dev.jason.gboardpatches.extension.R;
 import dev.jason.gboardpatches.extension.settings.GboardPatchesFeatureAvailability;
@@ -12,12 +16,7 @@ import dev.jason.gboardpatches.extension.settings.GboardPatchesIcons;
 import dev.jason.gboardpatches.extension.settings.GboardPatchesSettingsContract;
 import dev.jason.gboardpatches.extension.settings.GboardSettingsText;
 
-/**
- * Dedicated top-level "Language" settings screen for Samsung Spacebar Gestures & language switch
- * key visibility, exposing the master spacebar language swipe toggle, three mutually exclusive
- * swipe-order sub-toggles (Samsung One UI default, Gboard recent-first, Free direction), spacebar
- * chevrons, and globe key visibility.
- */
+/** Language switching, spacebar appearance and long-press behavior. */
 public final class GboardLanguageSettingsFeature
         implements GboardPatchesSettingsContract.Feature {
     private static final String TAG = "GboardPatches";
@@ -127,6 +126,7 @@ public final class GboardLanguageSettingsFeature
             boolean hideGlobeKeyEnabled =
                     GboardSpacebarGestureSettings.readHideLanguageSwitchKeyEnabled(context);
             return buildScreenForState(
+                    longPressSection(host, context),
                     spacebarSwipeEnabled,
                     value -> {
                         GboardSpacebarGestureSettings.writeSpacebarLanguageSwipeEnabled(
@@ -161,11 +161,55 @@ public final class GboardLanguageSettingsFeature
         }
     }
 
+    private GboardPatchesSettingsContract.Section longPressSection(
+            GboardPatchesSettingsContract.FeatureHost host, Context context) {
+        String action = GboardSpacebarGestureSettings.readLongPressAction(context);
+        boolean search = GboardSpacebarGestureSettings.WEB_SEARCH.equals(action);
+        String actionTitle = text(context, R.string.gboard_patches_spacebar_long_press_title);
+        String cursorLabel = text(context, R.string.gboard_patches_spacebar_cursor_control);
+        String searchLabel = text(context, R.string.gboard_patches_floating_web_search_tile_label);
+        List<GboardPatchesSettingsContract.Row> rows = new ArrayList<>();
+        rows.add(new GboardPatchesSettingsContract.SelectorRow(
+                actionTitle, text(context, R.string.gboard_patches_spacebar_long_press_summary),
+                search ? searchLabel : cursorLabel, true,
+                () -> GboardPatchesSettingsContract.showChoiceDialog(host, actionTitle,
+                        new String[] {cursorLabel, searchLabel},
+                        new String[] {GboardSpacebarGestureSettings.CURSOR_CONTROL,
+                                GboardSpacebarGestureSettings.WEB_SEARCH},
+                        action, "", () -> { }, value -> {
+                            GboardSpacebarGestureSettings.writeLongPressAction(context, value);
+                            GboardPatchesSettingsContract.refresh(host);
+                        })));
+        if (search) {
+            String browserTitle = text(context, R.string.gboard_patches_spacebar_browser_title);
+            String browser = GboardSpacebarGestureSettings.readSearchBrowser(context);
+            String system = text(context, R.string.gboard_patches_floating_web_search_browser_system_default);
+            String current = GboardSpacebarWebSearch.SYSTEM_DEFAULT.equals(browser)
+                    ? system : GboardSpacebarWebSearch.browserLabels(context).getOrDefault(browser, browser);
+            rows.add(new GboardPatchesSettingsContract.SelectorRow(
+                    browserTitle, null, current, true, () -> {
+                        Map<String, String> choices = new LinkedHashMap<>();
+                        choices.put(GboardSpacebarWebSearch.SYSTEM_DEFAULT, system);
+                        choices.putAll(GboardSpacebarWebSearch.browserLabels(context));
+                        GboardPatchesSettingsContract.showChoiceDialog(host, browserTitle,
+                                choices.values().toArray(new String[0]),
+                                choices.keySet().toArray(new String[0]), browser, "", () -> { },
+                                value -> {
+                                    GboardSpacebarGestureSettings.writeSearchBrowser(context, value);
+                                    GboardPatchesSettingsContract.refresh(host);
+                                });
+                    }));
+        }
+        return new GboardPatchesSettingsContract.Section(
+                text(context, R.string.gboard_patches_spacebar_gestures_section), rows);
+    }
+
     interface ModeToggleHandler {
         void onModeToggled(String mode, boolean enabled);
     }
 
     GboardPatchesSettingsContract.Screen buildScreenForState(
+            GboardPatchesSettingsContract.Section longPressSection,
             boolean spacebarSwipeEnabled,
             GboardPatchesSettingsContract.ToggleAction spacebarSwipeAction,
             String swipeMode,
@@ -188,7 +232,7 @@ public final class GboardLanguageSettingsFeature
                 title,
                 summary,
                 Collections.emptyList(),
-                Collections.singletonList(new GboardPatchesSettingsContract.Section(
+                Arrays.asList(new GboardPatchesSettingsContract.Section(
                         sectionTitle,
                         Arrays.asList(
                                 new GboardPatchesSettingsContract.ToggleRow(
@@ -244,7 +288,8 @@ public final class GboardLanguageSettingsFeature
                                         hideGlobeKeySummary,
                                         true,
                                         hideGlobeKeyEnabled,
-                                        hideGlobeKeyAction)))));
+                                        hideGlobeKeyAction))),
+                        longPressSection));
     }
 
     private GboardPatchesSettingsContract.PreviewSpec buildPreview(

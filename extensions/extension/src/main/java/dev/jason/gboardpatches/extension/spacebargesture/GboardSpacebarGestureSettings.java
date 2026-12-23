@@ -32,6 +32,11 @@ public final class GboardSpacebarGestureSettings {
             "pref_hide_language_switch_key";
     public static final boolean DEFAULT_HIDE_LANGUAGE_SWITCH_KEY = false;
 
+    private static final String PREF_LONG_PRESS_ACTION = "pref_spacebar_long_press_action";
+    private static final String PREF_SEARCH_BROWSER = "pref_spacebar_search_browser";
+    static final String CURSOR_CONTROL = "cursor_control";
+    static final String WEB_SEARCH = "web_search";
+
     private static final long CACHE_TTL_MS = 1000L;
 
     private static volatile boolean cachedSwipeEnabled = DEFAULT_SPACEBAR_LANGUAGE_SWIPE_ENABLED;
@@ -48,6 +53,27 @@ public final class GboardSpacebarGestureSettings {
     private static volatile long cachedHideGlobeTimestampMs = -1L;
 
     private GboardSpacebarGestureSettings() {
+    }
+
+    static String readLongPressAction(Context context) {
+        return GboardPatchesSettings.readRuntimeSetting(context,
+                prefs -> WEB_SEARCH.equals(prefs.getString(PREF_LONG_PRESS_ACTION, CURSOR_CONTROL))
+                        ? WEB_SEARCH : CURSOR_CONTROL, CURSOR_CONTROL);
+    }
+
+    static boolean writeLongPressAction(Context context, String action) {
+        return writeString(context, PREF_LONG_PRESS_ACTION,
+                WEB_SEARCH.equals(action) ? WEB_SEARCH : CURSOR_CONTROL);
+    }
+
+    static String readSearchBrowser(Context context) {
+        return GboardPatchesSettings.readRuntimeSetting(context,
+                prefs -> prefs.getString(PREF_SEARCH_BROWSER, GboardSpacebarWebSearch.SYSTEM_DEFAULT),
+                "");
+    }
+
+    static boolean writeSearchBrowser(Context context, String browser) {
+        return writeString(context, PREF_SEARCH_BROWSER, browser);
     }
 
     public static boolean isSpacebarLanguageSwipeEnabled(Context context) {

@@ -389,7 +389,9 @@ public final class GboardSpacebarGestureRuntime {
             resetSession(session);
             return;
         }
-        GboardSpacebarGestureState.LongPressResult result = session.state.onLongPressTimeout();
+        boolean webSearch = GboardSpacebarGestureSettings.WEB_SEARCH.equals(
+                GboardSpacebarGestureSettings.readLongPressAction(holder.getContext()));
+        GboardSpacebarGestureState.LongPressResult result = session.state.onLongPressTimeout(webSearch);
         if (!result.activated) {
             return;
         }
@@ -399,6 +401,12 @@ public final class GboardSpacebarGestureRuntime {
         }
 
         EditText internalEditor = findVisibleInternalImeEditor(holder);
+        if (webSearch) {
+            session.clearActiveEditor();
+            GboardSpacebarWebSearch.search(holder.getContext(), currentEditor,
+                    service == null ? null : service.getCurrentInputConnection(), internalEditor);
+            return;
+        }
         if (internalEditor != null) {
             session.captureActiveEditor(currentEditor);
             if (result.finishComposing) {

@@ -32,6 +32,36 @@ public final class GboardLanguageSettingsFeatureTest {
     }
 
     @Test
+    public void longPressDefaultsToCursorAndOnlySearchShowsTheBrowser() {
+        GboardLanguageSettingsFeature feature = new GboardLanguageSettingsFeature(context);
+        GboardPatchesSettingsTestHost host = new GboardPatchesSettingsTestHost(context) {
+            @Override
+            public void showChoiceDialog(String title, String[] labels, String[] values,
+                    String current, String custom, Runnable action,
+                    GboardPatchesSettingsContract.StringValueConsumer consumer) {
+                Assert.assertEquals("Spacebar Long-Press Action", title);
+                Assert.assertArrayEquals(new String[] {"Cursor Control", "Web Search"}, labels);
+                consumer.accept(values[current.equals(values[0]) ? 1 : 0]);
+            }
+        };
+        List<GboardPatchesSettingsContract.Row> rows =
+                feature.buildScreen(host).getSections().get(1).getItems();
+        Assert.assertEquals(1, rows.size());
+        GboardPatchesSettingsContract.SelectorRow selector =
+                (GboardPatchesSettingsContract.SelectorRow) rows.get(0);
+        Assert.assertEquals("Cursor Control", selector.getCurrentValue());
+        selector.getAction().run();
+        Assert.assertEquals(1, host.getRefreshCount());
+        rows = feature.buildScreen(host).getSections().get(1).getItems();
+        Assert.assertEquals(2, rows.size());
+        selector = (GboardPatchesSettingsContract.SelectorRow) rows.get(0);
+        Assert.assertEquals("Web Search", selector.getCurrentValue());
+        Assert.assertEquals("Preferred Search Browser", rows.get(1).getTitle());
+        selector.getAction().run();
+        Assert.assertEquals(1, feature.buildScreen(host).getSections().get(1).getItems().size());
+    }
+
+    @Test
     public void subTogglesDefaultToSamsungAreMutuallyExclusiveAndDependOnMaster() {
         AtomicInteger refreshCount = new AtomicInteger();
         GboardPatchesSettingsTestHost host = new GboardPatchesSettingsTestHost() {
