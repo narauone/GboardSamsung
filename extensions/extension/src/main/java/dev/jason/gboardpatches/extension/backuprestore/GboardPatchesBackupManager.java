@@ -33,6 +33,8 @@ import dev.jason.gboardpatches.extension.textshortcuts.GboardTextShortcutsSettin
 public final class GboardPatchesBackupManager {
     static final String FORMAT = "gboard.patches.backup";
     static final int SCHEMA_VERSION = 2;
+    // Older readers ignore captureMode and clear a whole store. Fail closed on those readers.
+    private static final int SELECTIVE_VERSION = 3;
 
     public enum RestoreMode {
         MERGE,
@@ -86,6 +88,10 @@ public final class GboardPatchesBackupManager {
             new BackupModuleDescriptor("gboard-patches.key-effects",
                     "Key press effects and sounds", GboardKeyEffectsBackupBridge.MIRROR_PREF_FILE,
                     GboardKeyEffectsBackupBridge::restoreFromMirror),
+            new BackupModuleDescriptor("gboard-patches.ocr", "OCR",
+                    dev.jason.gboardpatches.extension.ocr.GboardOcrSettings.PREF_FILE, null),
+            new BackupModuleDescriptor("gboard-patches.typing-stats", "Typing Statistics",
+                    dev.jason.gboardpatches.extension.typingstats.GboardTypingStatsSettings.PREF_FILE, null),
             new BackupModuleDescriptor("gboard-patches.custom-sounds",
                     "Custom key sounds", GboardKeySoundsBackupBridge.MIRROR_PREF_FILE,
                     GboardKeySoundsBackupBridge::restoreFromMirror)));
@@ -111,6 +117,8 @@ public final class GboardPatchesBackupManager {
             case "gboard-stock.pinned-clipboard" -> R.string.gboard_patches_backup_module_pinned_clipboard;
             case "gboard-stock.settings" -> R.string.gboard_patches_backup_module_stock_settings;
             case "gboard-patches.key-effects" -> R.string.gboard_patches_backup_module_key_effects;
+            case "gboard-patches.ocr" -> R.string.gboard_patches_ocr_title;
+            case "gboard-patches.typing-stats" -> R.string.gboard_patches_typing_stats_title;
             case "gboard-patches.custom-sounds" -> R.string.gboard_patches_backup_module_custom_sounds;
             default -> 0;
         };
@@ -163,30 +171,65 @@ public final class GboardPatchesBackupManager {
     public static RestoreResult restoreBackup(Context context, String jsonText,
             Set<String> selectedModuleIds, RestoreMode mode) {
         RestoreMode effectiveMode = mode == null ? RestoreMode.REPLACE : mode;
-        RestoreResult result = restoreBackup(openStores(context), jsonText, selectedModuleIds, effectiveMode);
-        return result.withMirrorsSynchronized(
-                synchronizeRemoteMirrors(context, selectedModuleIds, effectiveMode));
+        return restoreSelection(context, jsonText, selectedModuleIds, effectiveMode, null);
+    }
+
+    static RestoreResult restoreSelection(Context context, String jsonText,
+            Set<String> ids, RestoreMode mode, Map<String, Set<String>> keys) {
+        Map<String, SharedPreferences> stores = openStores(context);
+        Map<String, Map<String, ?>> before = new LinkedHashMap<>();
+        for (String id : ids) {
+            BackupModuleDescriptor descriptor = moduleDescriptor(id);
+            if (descriptor.mirrorSynchronizer != null) {
+                before.put(id, stores.get(descriptor.physicalName).getAll());
+            }
+        }
+        RestoreResult result = restoreBackup(stores, jsonText, ids, mode, keys);
+        return result.withMirrorsSynchronized(synchronizeRemoteMirrors(context, result, before, mode));
     }
 
     static String exportBackup(Map<String, SharedPreferences> stores) {
+        Map<String, Map<String, PreferenceValue>> modules = new LinkedHashMap<>();
+        for (BackupModuleDescriptor descriptor : MODULE_CATALOG) {
+            modules.put(descriptor.logicalId, captureModuleValues(
+                    descriptor, requiredStore(stores, descriptor.physicalName)));
+        }
+        return encodeBackup(modules, SCHEMA_VERSION);
+    }
+
+    static String exportSelection(String snapshot, Map<String, Set<String>> selection) {
+        ParsedBackup parsed = parseBackup(snapshot);
+        Map<String, Map<String, PreferenceValue>> modules = new LinkedHashMap<>();
+        for (BackupModuleDescriptor descriptor : validateSelection(parsed, selection.keySet())) {
+            String id = descriptor.logicalId;
+            Map<String, PreferenceValue> values = parsed.modules.get(id);
+            values.keySet().retainAll(selection.get(id));
+            if (!values.isEmpty()) modules.put(id, values);
+        }
+        if (modules.isEmpty()) throw new IllegalArgumentException("Empty backup selection");
+        return encodeBackup(modules, SELECTIVE_VERSION);
+    }
+
+    private static String encodeBackup(Map<String, Map<String, PreferenceValue>> data, int version) {
         try {
             JSONObject root = new JSONObject();
             root.put("format", FORMAT);
-            root.put("schemaVersion", SCHEMA_VERSION);
+            root.put("schemaVersion", version);
             root.put("producer", new JSONObject()
                     .put("name", "Gboard Patches")
                     .put("version", BuildConfig.PATCH_VERSION));
             JSONArray modules = new JSONArray();
             for (BackupModuleDescriptor descriptor : MODULE_CATALOG) {
+                if (!data.containsKey(descriptor.logicalId)) continue;
                 modules.put(new JSONObject()
                         .put("moduleId", descriptor.logicalId)
                         .put("moduleName", descriptor.displayName)
-                        .put("captureMode", "complete_module")
-                        .put("entries", encodeEntries(captureModuleValues(
-                                descriptor, requiredStore(stores, descriptor.physicalName)))));
+                        .put("captureMode", version == SELECTIVE_VERSION
+                                ? "selected_keys" : "complete_module")
+                        .put("entries", encodeEntries(data.get(descriptor.logicalId))));
             }
             root.put("sections", new JSONObject().put("gboardPatches", new JSONObject()
-                    .put("schemaVersion", SCHEMA_VERSION)
+                    .put("schemaVersion", version)
                     .put("modules", modules)));
             return root.toString(2);
         } catch (JSONException exception) {
@@ -221,8 +264,8 @@ public final class GboardPatchesBackupManager {
                     ? mergeModuleValues(descriptor, current, rawBackup)
                     : rawBackup;
             LinkedHashSet<String> keys = new LinkedHashSet<>();
-            keys.addAll(current.keySet());
-            keys.addAll(backup.keySet());
+            if (!parsed.partial) keys.addAll(current.keySet());
+            keys.addAll(rawBackup.keySet());
             List<String> sortedKeys = new ArrayList<>(keys);
             sortedKeys.sort(Comparator.naturalOrder());
             List<KeyChange> keyChanges = new ArrayList<>();
@@ -260,6 +303,11 @@ public final class GboardPatchesBackupManager {
 
     static RestoreResult restoreBackup(Map<String, SharedPreferences> stores, String jsonText,
             Set<String> selectedModuleIds, RestoreMode mode) {
+        return restoreBackup(stores, jsonText, selectedModuleIds, mode, null);
+    }
+
+    static RestoreResult restoreBackup(Map<String, SharedPreferences> stores, String jsonText,
+            Set<String> selectedModuleIds, RestoreMode mode, Map<String, Set<String>> selection) {
         RestoreMode effectiveMode = mode == null ? RestoreMode.REPLACE : mode;
         ParsedBackup parsed = parseBackup(jsonText);
         List<BackupModuleDescriptor> selected = validateSelection(parsed, selectedModuleIds);
@@ -271,14 +319,25 @@ public final class GboardPatchesBackupManager {
         for (BackupModuleDescriptor descriptor : selected) {
             SharedPreferences preferences = requiredStore(stores, descriptor.physicalName);
             Map<String, PreferenceValue> rawValues = parsed.modules.get(descriptor.logicalId);
-            Map<String, PreferenceValue> values = effectiveMode == RestoreMode.MERGE
-                    ? mergeModuleValues(descriptor, captureModuleValues(descriptor, preferences), rawValues)
-                    : rawValues;
             synchronized (preferences) {
-                Map<String, PreferenceValue> previousStore = capturePhysicalStore(preferences);
-                Set<String> previousKeys = new LinkedHashSet<>(preferences.getAll().keySet());
+                Map<String, PreferenceValue> previousStore = captureModuleValues(descriptor, preferences);
+                Map<String, PreferenceValue> values = effectiveMode == RestoreMode.MERGE
+                        ? mergeModuleValues(descriptor, previousStore, rawValues)
+                        : new LinkedHashMap<>(rawValues);
+                // Bound both writes and rollback to the reviewed keys, even for Full replace.
+                Set<String> scope = new LinkedHashSet<>(rawValues.keySet());
+                if (!parsed.partial && effectiveMode == RestoreMode.REPLACE) {
+                    scope.addAll(previousStore.keySet());
+                }
+                if (selection != null) {
+                    scope.retainAll(selection.getOrDefault(descriptor.logicalId, Collections.emptySet()));
+                    if (scope.isEmpty()) continue;
+                }
+                values.keySet().retainAll(scope);
+                previousStore.keySet().retainAll(scope);
+                Set<String> previousKeys = previousStore.keySet();
                 try {
-                    if (!replaceModule(descriptor, preferences, values)) {
+                    if (!replaceModule(descriptor, preferences, values, scope)) {
                         throw new RestoreOperationException(descriptor.logicalId, null,
                                 "Settings commit returned false");
                     }
@@ -290,8 +349,8 @@ public final class GboardPatchesBackupManager {
                     String failureMessage = failure.getMessage() == null
                             ? failure.getClass().getSimpleName() : failure.getMessage();
                     try {
-                        if (!replaceStore(preferences, previousStore)
-                                || !matchesStore(preferences, previousStore)) {
+                        if (!replaceModule(descriptor, preferences, previousStore, scope)
+                                || !matchesStore(preferences, previousStore, scope)) {
                             throw new IllegalStateException("Previous values did not match read-back");
                         }
                         results.add(previousValuesRestoredResult(
@@ -339,6 +398,13 @@ public final class GboardPatchesBackupManager {
         return selected;
     }
 
+    // Keep mirror reads in the same private application store as their snapshots.
+    // A Direct Boot fallback could otherwise read a stale copy of a mirror.
+    static SharedPreferences privateStore(Context context, String file) {
+        Context app = context.getApplicationContext();
+        return (app == null ? context : app).getSharedPreferences(file, Context.MODE_PRIVATE);
+    }
+
     private static Map<String, SharedPreferences> openStores(Context context) {
         if (context == null) {
             throw new IllegalArgumentException("Context is required");
@@ -347,8 +413,10 @@ public final class GboardPatchesBackupManager {
         Context storageContext = appContext != null ? appContext : context;
         Map<String, SharedPreferences> stores = new LinkedHashMap<>();
         for (BackupModuleDescriptor descriptor : MODULE_CATALOG) {
-            stores.put(descriptor.physicalName, storageContext.getSharedPreferences(
-                    descriptor.physicalName, Context.MODE_PRIVATE));
+            SharedPreferences store = descriptor.logicalId.equals("gboard-patches.text-shortcuts")
+                    ? GboardPatchesSettings.openPreferences(storageContext, descriptor.physicalName)
+                    : privateStore(storageContext, descriptor.physicalName);
+            stores.put(descriptor.physicalName, store);
         }
         GboardPersonalDictionaryBackupBridge.snapshotToMirror(
                 storageContext, stores.get(GboardPersonalDictionaryBackupBridge.MIRROR_PREF_FILE));
@@ -386,12 +454,13 @@ public final class GboardPatchesBackupManager {
             if (!FORMAT.equals(root.optString("format", null))) {
                 throw new IllegalArgumentException("Unsupported backup format");
             }
-            if (root.optInt("schemaVersion", -1) != SCHEMA_VERSION) {
+            int version = root.optInt("schemaVersion", -1);
+            if (version != SCHEMA_VERSION && version != SELECTIVE_VERSION) {
                 throw new IllegalArgumentException("Unsupported backup schema version");
             }
             JSONObject patches = requiredObject(requiredObject(root, "sections"),
                     "gboardPatches");
-            if (patches.optInt("schemaVersion", -1) != SCHEMA_VERSION) {
+            if (patches.optInt("schemaVersion", -1) != version) {
                 throw new IllegalArgumentException("Unsupported Gboard Patches section version");
             }
             JSONArray moduleArray = patches.optJSONArray("modules");
@@ -399,6 +468,7 @@ public final class GboardPatchesBackupManager {
                 throw new IllegalArgumentException("Gboard Patches modules are missing");
             }
             Map<String, Map<String, PreferenceValue>> modules = new LinkedHashMap<>();
+            Map<String, PreferenceValue> legacyEffects = new LinkedHashMap<>();
             for (int index = 0; index < moduleArray.length(); index++) {
                 JSONObject module = moduleArray.optJSONObject(index);
                 if (module == null) {
@@ -411,14 +481,28 @@ public final class GboardPatchesBackupManager {
                 if (modules.containsKey(moduleId)) {
                     throw new IllegalArgumentException("Duplicate module: " + moduleId);
                 }
+                String capture = module.optString("captureMode", "complete_module");
+                if (!(version == SELECTIVE_VERSION ? "selected_keys" : "complete_module").equals(capture)) {
+                    throw new IllegalArgumentException("Inconsistent backup scope");
+                }
                 BackupModuleDescriptor descriptor = moduleDescriptor(moduleId);
-                modules.put(moduleId, normalizeModuleValues(descriptor,
-                        parseEntries(requiredObject(module, "entries"))));
+                var entries = parseEntries(requiredObject(module, "entries"));
+                // Older complete files may only have effects in the shared core file.
+                if (version == SCHEMA_VERSION && "gboard-patches.core".equals(moduleId)) {
+                    entries.forEach((key, value) -> {
+                        if (GboardKeyEffectsBackupBridge.isKeyEffectsPreferenceKey(key)
+                                && !GboardStockSettingsBackupBridge.isCredentialKey(key)) {
+                            legacyEffects.put(key, value);
+                        }
+                    });
+                }
+                modules.put(moduleId, normalizeModuleValues(descriptor, entries));
             }
+            if (!legacyEffects.isEmpty()) modules.putIfAbsent("gboard-patches.key-effects", legacyEffects);
             if (modules.isEmpty()) {
                 throw new IllegalArgumentException("Backup contains no supported modules");
             }
-            return new ParsedBackup(modules);
+            return new ParsedBackup(modules, version == SELECTIVE_VERSION);
         } catch (JSONException exception) {
             throw new IllegalArgumentException("Invalid backup JSON", exception);
         }
@@ -465,13 +549,17 @@ public final class GboardPatchesBackupManager {
         throw new IllegalArgumentException("Unknown backup module: " + logicalId);
     }
 
-    private static Map<String, PreferenceValue> capturePhysicalStore(
-            SharedPreferences preferences) {
-        Map<String, PreferenceValue> values = new LinkedHashMap<>();
-        for (Map.Entry<String, ?> entry : preferences.getAll().entrySet()) {
-            values.put(entry.getKey(), PreferenceValue.fromStoredValue(entry.getValue()));
+    private static boolean portable(BackupModuleDescriptor descriptor, String key) {
+        String id = descriptor.logicalId;
+        if ("gboard-stock.settings".equals(id)) {
+            return GboardStockSettingsBackupBridge.isSafeUserPreferenceKey(key);
         }
-        return values;
+        // User-authored dictionary and clipboard keys are labels, not preference names.
+        if (id.startsWith("gboard-stock.") || key.startsWith("pack_file:")) return true;
+        if (GboardStockSettingsBackupBridge.isCredentialKey(key)) return false;
+        // Effects are backed by the core file but have their own selectable module.
+        return !"gboard-patches.core".equals(id)
+                || !GboardKeyEffectsBackupBridge.isKeyEffectsPreferenceKey(key);
     }
 
     private static Map<String, PreferenceValue> captureModuleValues(
@@ -479,6 +567,7 @@ public final class GboardPatchesBackupManager {
         synchronized (preferences) {
             Map<String, PreferenceValue> captured = new LinkedHashMap<>();
             for (Map.Entry<String, ?> entry : preferences.getAll().entrySet()) {
+                if (!portable(descriptor, entry.getKey())) continue;
                 captured.put(entry.getKey(), descriptor.valueAdapter.toPortable(
                         entry.getKey(), PreferenceValue.fromStoredValue(entry.getValue())));
             }
@@ -496,34 +585,28 @@ public final class GboardPatchesBackupManager {
                 key = "pref_spacebar_logo_" + key.substring("pref_spacebar_g_logo_".length());
                 if (values.containsKey(key)) continue;
             }
+            if (!portable(descriptor, key)) continue;
             normalized.put(key, descriptor.valueAdapter.toPortable(key, entry.getValue()));
         }
         return normalized;
     }
 
     private static boolean replaceModule(BackupModuleDescriptor descriptor,
-            SharedPreferences preferences, Map<String, PreferenceValue> values) {
-        SharedPreferences.Editor editor = preferences.edit().clear();
-        for (Map.Entry<String, PreferenceValue> entry : values.entrySet()) {
-            descriptor.valueAdapter.putPhysical(editor, entry.getKey(), entry.getValue());
-        }
-        return editor.commit();
-    }
-
-    private static boolean replaceStore(SharedPreferences preferences,
-            Map<String, PreferenceValue> values) {
-        SharedPreferences.Editor editor = preferences.edit().clear();
-        for (Map.Entry<String, PreferenceValue> entry : values.entrySet()) {
-            entry.getValue().put(editor, entry.getKey());
+            SharedPreferences preferences, Map<String, PreferenceValue> values, Set<String> scope) {
+        SharedPreferences.Editor editor = preferences.edit();
+        for (String key : scope) {
+            PreferenceValue value = values.get(key);
+            if (value == null) editor.remove(key);
+            else descriptor.valueAdapter.putPhysical(editor, key, value);
         }
         return editor.commit();
     }
 
     private static boolean matchesStore(SharedPreferences preferences,
-            Map<String, PreferenceValue> expected) {
+            Map<String, PreferenceValue> expected, Set<String> scope) {
         Map<String, ?> actual = preferences.getAll();
-        if (!actual.keySet().equals(expected.keySet())) {
-            return false;
+        for (String key : scope) {
+            if (actual.containsKey(key) != expected.containsKey(key)) return false;
         }
         for (Map.Entry<String, PreferenceValue> entry : expected.entrySet()) {
             if (!entry.getValue().matches(actual.get(entry.getKey()))) {
@@ -641,7 +724,8 @@ public final class GboardPatchesBackupManager {
             return merged;
         }
         boolean listOnlyMerge = "gboard-stock.personal-dictionary".equals(descriptor.logicalId)
-                || "gboard-stock.pinned-clipboard".equals(descriptor.logicalId);
+                || "gboard-stock.pinned-clipboard".equals(descriptor.logicalId)
+                || "gboard-patches.custom-sounds".equals(descriptor.logicalId);
         for (Map.Entry<String, PreferenceValue> entry : backup.entrySet()) {
             String key = entry.getKey();
             PreferenceValue backupVal = entry.getValue();
@@ -680,26 +764,29 @@ public final class GboardPatchesBackupManager {
         return GboardTextShortcutsSettings.encodeEntriesJson(result);
     }
 
-    private static boolean synchronizeRemoteMirrors(Context context,
-            Set<String> selectedModuleIds, RestoreMode mode) {
+    private static boolean synchronizeRemoteMirrors(Context context, RestoreResult result,
+            Map<String, Map<String, ?>> before, RestoreMode mode) {
         boolean merge = mode == RestoreMode.MERGE;
         boolean synchronizedAll = true;
-        for (BackupModuleDescriptor descriptor : MODULE_CATALOG) {
-            if (!selectedModuleIds.contains(descriptor.logicalId)
-                    || descriptor.mirrorSynchronizer == null) {
-                continue;
-            }
-            if ("gboard-stock.personal-dictionary".equals(descriptor.logicalId)) {
-                synchronizedAll &= GboardPersonalDictionaryBackupBridge.restoreFromMirror(context, merge);
-            } else if ("gboard-stock.pinned-clipboard".equals(descriptor.logicalId)) {
-                synchronizedAll &= GboardPinnedClipboardBackupBridge.restoreFromMirror(context, merge);
-            } else if ("gboard-patches.key-effects".equals(descriptor.logicalId)) {
-                synchronizedAll &= GboardKeyEffectsBackupBridge.restoreFromMirror(context, merge);
-            } else if ("gboard-patches.custom-sounds".equals(descriptor.logicalId)) {
-                synchronizedAll &= GboardKeySoundsBackupBridge.restoreFromMirror(context, merge);
-            } else {
-                synchronizedAll &= descriptor.mirrorSynchronizer.synchronize(context);
-            }
+        for (ModuleResult module : result.getModules()) {
+            if (module.getStatus() != ModuleStatus.SUCCESS) continue;
+            String id = module.getModuleId();
+            BackupModuleDescriptor descriptor = moduleDescriptor(id);
+            if (descriptor.mirrorSynchronizer == null) continue;
+            Set<String> keys = new LinkedHashSet<>();
+            for (KeyResult key : module.getKeys()) keys.add(key.getKey());
+            synchronizedAll &= switch (id) {
+                case "gboard-stock.personal-dictionary" ->
+                        GboardPersonalDictionaryBackupBridge.restoreFromMirror(context, merge, keys, before.get(id));
+                case "gboard-stock.pinned-clipboard" ->
+                        GboardPinnedClipboardBackupBridge.restoreFromMirror(context, merge, keys, before.get(id));
+                case "gboard-patches.key-effects" ->
+                        GboardKeyEffectsBackupBridge.restoreFromMirror(context, false, keys);
+                case "gboard-patches.custom-sounds" ->
+                        GboardKeySoundsBackupBridge.restoreFromMirror(context, merge, keys);
+                case "gboard-stock.settings" -> GboardStockSettingsBackupBridge.restoreFromMirror(context, keys);
+                default -> descriptor.mirrorSynchronizer.synchronize(context);
+            };
         }
         return synchronizedAll;
     }
@@ -908,8 +995,11 @@ public final class GboardPatchesBackupManager {
     private static final class ParsedBackup {
         final Map<String, Map<String, PreferenceValue>> modules;
 
-        ParsedBackup(Map<String, Map<String, PreferenceValue>> modules) {
+        final boolean partial;
+
+        ParsedBackup(Map<String, Map<String, PreferenceValue>> modules, boolean partial) {
             this.modules = modules;
+            this.partial = partial;
         }
     }
 

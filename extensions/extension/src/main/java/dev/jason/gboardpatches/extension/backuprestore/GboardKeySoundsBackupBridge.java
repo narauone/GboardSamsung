@@ -9,9 +9,9 @@ import java.io.File;
 import java.io.FileInputStream;
 import java.io.FileOutputStream;
 import java.util.Map;
+import java.util.Set;
 
 import dev.jason.gboardpatches.extension.keyeffects.GboardKeySoundsEngine;
-import dev.jason.gboardpatches.extension.settings.GboardPatchesSettings;
 
 /**
  * Mirrors all imported custom key sound packs from {@link GboardKeySoundsEngine#getSoundsRootDir}
@@ -21,7 +21,7 @@ import dev.jason.gboardpatches.extension.settings.GboardPatchesSettings;
 public final class GboardKeySoundsBackupBridge {
     public static final String MIRROR_PREF_FILE = "gboard_patches_custom_sounds_backup_mirror";
     private static final String KEY_PREFIX = "pack_file:";
-    private static final long MAX_SINGLE_FILE_BYTES = 512L * 1024L;
+    private static final long MAX_SINGLE_FILE_BYTES = 12L * 1024L * 1024L;
 
     private GboardKeySoundsBackupBridge() {
     }
@@ -56,23 +56,26 @@ public final class GboardKeySoundsBackupBridge {
                         if (!GboardKeySoundsEngine.isSupportedAudioName(audio.getName())) {
                             continue;
                         }
-                        if (audio.length() <= 0L || audio.length() > MAX_SINGLE_FILE_BYTES) {
-                            continue;
+                        if (audio.length() <= 0L) continue;
+                        if (audio.length() > MAX_SINGLE_FILE_BYTES) {
+                            throw new IllegalStateException("Sound file exceeds the import size limit");
                         }
                         String fileName = sanitizeSegment(audio.getName());
                         if (fileName.isEmpty()) {
                             continue;
                         }
                         byte[] bytes = readAllBytes(audio);
-                        if (bytes != null && bytes.length > 0) {
-                            String encoded = Base64.encodeToString(bytes, Base64.NO_WRAP);
-                            editor.putString(KEY_PREFIX + packName + "/" + fileName, encoded);
+                        if (bytes == null || bytes.length == 0) {
+                            throw new IllegalStateException("Cannot read custom key sound");
                         }
+                        String encoded = Base64.encodeToString(bytes, Base64.NO_WRAP);
+                        editor.putString(KEY_PREFIX + packName + "/" + fileName, encoded);
                     }
                 }
             }
-            editor.commit();
-        } catch (Throwable ignored) {
+            if (!editor.commit()) throw new IllegalStateException("Cannot save custom key sounds");
+        } catch (Exception failure) {
+            throw new IllegalStateException("Cannot back up custom key sounds", failure);
         }
     }
 
@@ -81,18 +84,35 @@ public final class GboardKeySoundsBackupBridge {
     }
 
     public static boolean restoreFromMirror(Context context, boolean merge) {
+        return restoreFromMirror(context, merge, null);
+    }
+
+    static boolean restoreFromMirror(Context context, boolean merge, Set<String> scope) {
         if (context == null) {
             return false;
         }
         try {
-            SharedPreferences mirror = GboardPatchesSettings.openPreferences(context, MIRROR_PREF_FILE);
+            SharedPreferences mirror = GboardPatchesBackupManager.privateStore(
+                    context, MIRROR_PREF_FILE);
             if (mirror == null) {
                 return false;
             }
             Map<String, ?> all = mirror.getAll();
-            if (all == null || all.isEmpty()) {
-                return true;
+            if (!merge && scope != null) {
+                for (String key : scope) {
+                    if (all.containsKey(key) || !key.startsWith(KEY_PREFIX)) continue;
+                    String[] parts = key.substring(KEY_PREFIX.length()).split("/", -1);
+                    if (parts.length != 2 || parts[0].isEmpty() || parts[0].equals(".")
+                            || !parts[0].equals(sanitizeSegment(parts[0]))
+                            || !parts[1].equals(sanitizeSegment(parts[1]))
+                            || !GboardKeySoundsEngine.isSupportedAudioName(parts[1])) continue;
+                    File target = new File(new File(GboardKeySoundsEngine.getSoundsRootDir(context),
+                            parts[0]), parts[1]);
+                    if (target.isFile() && !target.delete()) return false;
+                }
+                GboardKeySoundsEngine.invalidateCache();
             }
+            if (all.isEmpty()) return true;
             File root = GboardKeySoundsEngine.getSoundsRootDir(context);
             if (!root.exists()) {
                 root.mkdirs();
@@ -100,6 +120,7 @@ public final class GboardKeySoundsBackupBridge {
             boolean wroteAny = false;
             for (Map.Entry<String, ?> entry : all.entrySet()) {
                 String key = entry.getKey();
+                if (scope != null && !scope.contains(key)) continue;
                 Object val = entry.getValue();
                 if (key == null || !key.startsWith(KEY_PREFIX) || !(val instanceof String b64)) {
                     continue;
@@ -111,7 +132,8 @@ public final class GboardKeySoundsBackupBridge {
                 }
                 String packName = sanitizeSegment(rel.substring(0, slash));
                 String fileName = sanitizeSegment(rel.substring(slash + 1));
-                if (packName.isEmpty() || fileName.isEmpty()
+                if (!rel.equals(packName + "/" + fileName) || packName.equals(".")
+                        || packName.isEmpty() || fileName.isEmpty()
                         || !GboardKeySoundsEngine.isSupportedAudioName(fileName)) {
                     continue;
                 }

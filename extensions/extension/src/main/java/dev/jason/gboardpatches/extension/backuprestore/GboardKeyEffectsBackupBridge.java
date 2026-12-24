@@ -4,6 +4,7 @@ import android.content.Context;
 import android.content.SharedPreferences;
 
 import java.util.Map;
+import java.util.Set;
 
 import dev.jason.gboardpatches.extension.settings.GboardPatchesSettings;
 
@@ -58,11 +59,15 @@ public final class GboardKeyEffectsBackupBridge {
     }
 
     public static boolean restoreFromMirror(Context context, boolean merge) {
+        return restoreFromMirror(context, merge, null);
+    }
+
+    static boolean restoreFromMirror(Context context, boolean merge, Set<String> scope) {
         if (context == null) {
             return false;
         }
         try {
-            SharedPreferences mirror = GboardPatchesSettings.openPreferences(
+            SharedPreferences mirror = GboardPatchesBackupManager.privateStore(
                     context, MIRROR_PREF_FILE);
             SharedPreferences core = GboardPatchesSettings.openPreferences(
                     context, GboardPatchesSettings.PREF_FILE);
@@ -75,7 +80,7 @@ public final class GboardKeyEffectsBackupBridge {
                 Map<String, ?> existing = core.getAll();
                 if (existing != null) {
                     for (String key : existing.keySet()) {
-                        if (isKeyEffectsPreferenceKey(key)) {
+                        if (isKeyEffectsPreferenceKey(key) && (scope == null || scope.contains(key))) {
                             editor.remove(key);
                         }
                     }
@@ -85,7 +90,8 @@ public final class GboardKeyEffectsBackupBridge {
                 for (Map.Entry<String, ?> entry : all.entrySet()) {
                     String key = entry.getKey();
                     Object value = entry.getValue();
-                    if (!isKeyEffectsPreferenceKey(key) || value == null) {
+                    if ((scope != null && !scope.contains(key))
+                            || !isKeyEffectsPreferenceKey(key) || value == null) {
                         continue;
                     }
                     if (merge && core.contains(key)) {

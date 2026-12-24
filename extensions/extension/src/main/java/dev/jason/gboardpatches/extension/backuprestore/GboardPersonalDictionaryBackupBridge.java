@@ -18,8 +18,8 @@ import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 
-import dev.jason.gboardpatches.extension.settings.GboardPatchesSettings;
 
 /**
  * Bridges Gboard's stock Personal Dictionary SQLite database (PersonalDictionary.db)
@@ -62,31 +62,18 @@ public final class GboardPersonalDictionaryBackupBridge {
         try {
             List<DictionaryEntry> entries = readAllEntries(context);
             SharedPreferences.Editor editor = targetMirror.edit().clear();
-            int seq = 0;
+            Set<String> used = new java.util.HashSet<>();
             for (DictionaryEntry entry : entries) {
                 String baseKey = entryDisplayKey(entry);
                 String key = baseKey;
-                while (mirrorContainsKey(key, entries, seq)) {
-                    seq++;
-                    key = baseKey + " #" + seq;
-                }
+                int suffix = 1;
+                while (!used.add(key)) key = baseKey + " #" + suffix++;
                 editor.putString(key, encodeEntry(entry));
-                seq++;
             }
             editor.commit();
         } catch (Throwable failure) {
             Log.w(TAG, "Failed to snapshot stock PersonalDictionary.db into backup mirror", failure);
         }
-    }
-
-    private static boolean mirrorContainsKey(
-            String key, List<DictionaryEntry> entries, int currentIndex) {
-        for (int i = 0; i < currentIndex; i++) {
-            if (key.equals(entryDisplayKey(entries.get(i)))) {
-                return true;
-            }
-        }
-        return false;
     }
 
     /**
@@ -98,17 +85,25 @@ public final class GboardPersonalDictionaryBackupBridge {
     }
 
     public static boolean restoreFromMirror(Context context, boolean merge) {
+        return restoreFromMirror(context, merge, null, null);
+    }
+
+    static boolean restoreFromMirror(Context context, boolean merge, Set<String> scope,
+            Map<String, ?> before) {
         if (context == null) {
             return false;
         }
         try {
-            SharedPreferences mirror = GboardPatchesSettings.openPreferences(context, MIRROR_PREF_FILE);
+            SharedPreferences mirror = GboardPatchesBackupManager.privateStore(
+                    context, MIRROR_PREF_FILE);
             if (mirror == null) {
                 return false;
             }
             Map<String, ?> all = mirror.getAll();
             List<DictionaryEntry> entries = new ArrayList<>(all.size());
-            for (Object raw : all.values()) {
+            for (String key : all.keySet()) {
+                if (scope != null && !scope.contains(key)) continue;
+                Object raw = all.get(key);
                 if (raw instanceof String json) {
                     DictionaryEntry parsed = decodeEntry(json);
                     if (parsed != null && !parsed.word.isEmpty()) {
@@ -145,8 +140,16 @@ public final class GboardPersonalDictionaryBackupBridge {
                     }
                     db.beginTransaction();
                     try {
-                        if (!merge) {
+                        if (!merge && scope == null) {
                             db.delete(TABLE_ENTRY, null, null);
+                        } else if (!merge) {
+                            for (String key : scope) {
+                                if (!(before.get(key) instanceof String raw)) continue;
+                                DictionaryEntry old = decodeEntry(raw);
+                                if (old != null) db.delete(TABLE_ENTRY,
+                                        "word=? AND IFNULL(shortcut,'')=? AND IFNULL(locale,'')=?",
+                                        new String[] {old.word, old.shortcut, old.locale});
+                            }
                         }
                         for (DictionaryEntry entry : entries) {
                             String k = uniqueKey(entry);
@@ -157,7 +160,7 @@ public final class GboardPersonalDictionaryBackupBridge {
                             values.put("word", entry.word);
                             values.put("shortcut", entry.shortcut);
                             values.put("locale", entry.locale);
-                            db.insert(TABLE_ENTRY, null, values);
+                            db.insertOrThrow(TABLE_ENTRY, null, values);
                             existingKeys.add(k);
                         }
                         db.setTransactionSuccessful();

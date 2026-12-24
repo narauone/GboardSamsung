@@ -19,7 +19,6 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 
-import dev.jason.gboardpatches.extension.settings.GboardPatchesSettings;
 
 /**
  * Bridges Gboard's pinned text clipboard items (gboard_clipboard.db) with
@@ -70,17 +69,25 @@ public final class GboardPinnedClipboardBackupBridge {
     }
 
     public static boolean restoreFromMirror(Context context, boolean merge) {
+        return restoreFromMirror(context, merge, null, null);
+    }
+
+    static boolean restoreFromMirror(Context context, boolean merge, Set<String> scope,
+            Map<String, ?> before) {
         if (context == null) {
             return false;
         }
         try {
-            SharedPreferences mirror = GboardPatchesSettings.openPreferences(context, MIRROR_PREF_FILE);
+            SharedPreferences mirror = GboardPatchesBackupManager.privateStore(
+                    context, MIRROR_PREF_FILE);
             if (mirror == null) {
                 return false;
             }
             Map<String, ?> all = mirror.getAll();
             List<PinnedItem> incoming = new ArrayList<>(all.size());
-            for (Object raw : all.values()) {
+            for (String key : all.keySet()) {
+                if (scope != null && !scope.contains(key)) continue;
+                Object raw = all.get(key);
                 if (raw instanceof String json) {
                     PinnedItem item = decodeItem(json);
                     if (item != null && !item.text.isEmpty()) {
@@ -95,8 +102,17 @@ public final class GboardPinnedClipboardBackupBridge {
             if (dbFiles.isEmpty()) {
                 return true;
             }
+            Set<String> replaced = null;
+            if (scope != null) {
+                replaced = new HashSet<>();
+                for (String key : scope) {
+                    if (!(before.get(key) instanceof String raw)) continue;
+                    PinnedItem old = decodeItem(raw);
+                    if (old != null) replaced.add(old.text);
+                }
+            }
             for (File dbFile : dbFiles) {
-                writePinnedItems(dbFile, incoming, merge);
+                writePinnedItems(dbFile, incoming, merge, replaced);
             }
             return true;
         } catch (Throwable failure) {
@@ -157,7 +173,8 @@ public final class GboardPinnedClipboardBackupBridge {
         }
     }
 
-    private static void writePinnedItems(File dbFile, List<PinnedItem> incoming, boolean merge) {
+    private static void writePinnedItems(File dbFile, List<PinnedItem> incoming, boolean merge,
+            Set<String> replaced) {
         SQLiteDatabase db = null;
         try {
             db = SQLiteDatabase.openDatabase(dbFile.getPath(), null, SQLiteDatabase.OPEN_READWRITE);
@@ -166,7 +183,7 @@ public final class GboardPinnedClipboardBackupBridge {
                 return;
             }
             Set<String> existingTexts = new HashSet<>();
-            if (merge) {
+            if (merge || replaced != null) {
                 Cursor c = null;
                 try {
                     c = db.rawQuery("SELECT " + schema.textCol + " FROM " + schema.tableName
@@ -188,13 +205,21 @@ public final class GboardPinnedClipboardBackupBridge {
                     String uriFilter = schema.uriCol != null
                             ? " AND (" + schema.uriCol + " IS NULL OR " + schema.uriCol + " = '')"
                             : "";
-                    db.delete(schema.tableName,
-                            "(" + schema.itemTypeCol + " & 1) != 0 AND " + schema.textCol + " IS NOT NULL" + uriFilter,
-                            null);
+                    String pinned = "(" + schema.itemTypeCol + " & 1) != 0 AND "
+                            + schema.textCol + " IS NOT NULL" + uriFilter;
+                    if (replaced == null) {
+                        db.delete(schema.tableName, pinned, null);
+                    } else {
+                        existingTexts.removeAll(replaced);
+                        for (String text : replaced) {
+                            db.delete(schema.tableName, pinned + " AND " + schema.textCol + "=?",
+                                    new String[] {text});
+                        }
+                    }
                 }
                 long now = System.currentTimeMillis();
                 for (PinnedItem item : incoming) {
-                    if (merge && existingTexts.contains(item.text)) {
+                    if (existingTexts.contains(item.text)) {
                         continue;
                     }
                     ContentValues cv = new ContentValues();
@@ -206,7 +231,7 @@ public final class GboardPinnedClipboardBackupBridge {
                     if (schema.entityTypeCol != null) {
                         cv.put(schema.entityTypeCol, 0);
                     }
-                    db.insert(schema.tableName, null, cv);
+                    db.insertOrThrow(schema.tableName, null, cv);
                     existingTexts.add(item.text);
                 }
                 db.setTransactionSuccessful();
@@ -214,7 +239,7 @@ public final class GboardPinnedClipboardBackupBridge {
                 db.endTransaction();
             }
         } catch (Throwable failure) {
-            Log.w(TAG, "Could not write gboard_clipboard.db at " + dbFile.getPath(), failure);
+            throw new IllegalStateException("Could not restore pinned items", failure);
         } finally {
             closeQuietly(db);
         }

@@ -134,7 +134,7 @@ public final class GboardPatchesBackupManagerTest {
 
         assertFalse(result.isSuccess());
         assertTrue(result.isPartialSuccess());
-        assertEquals(13, result.getRestoredStoreCount());
+        assertEquals(stores.size() - 1, result.getRestoredStoreCount());
         assertEquals(1, result.getFailedModuleCount());
         for (Map.Entry<String, SharedPreferences> entry : stores.entrySet()) {
             assertEquals(entry.getKey().equals(failingName)
@@ -153,11 +153,117 @@ public final class GboardPatchesBackupManagerTest {
                         GboardPatchesBackupManager.exportBackup(stores()));
         Set<String> ids = new HashSet<>();
 
-        assertEquals(14, plan.getModules().size());
+        assertEquals(16, plan.getModules().size());
         for (GboardPatchesBackupManager.ModulePlan module : plan.getModules()) {
             assertTrue(ids.add(module.getModuleId()));
             assertTrue(module.getModuleName().chars().allMatch(character -> character < 128));
         }
+    }
+
+    @Test
+    public void partialFilesNeverDeleteOmittedKeysEvenWithFullReplace() {
+        var stores = stores();
+        var core = stores.get("gboard_patches_settings");
+        core.edit().putBoolean("pref_liquid_glass_enabled", true)
+                .putString("pref_spacebar_search_browser", "source.browser")
+                .putStringSet("pref_spacebar_hidden_browsers", Set.of("one", "two")).commit();
+        String snapshot = GboardPatchesBackupManager.exportBackup(stores);
+        String id = "gboard-patches.core";
+        String manual = GboardPatchesBackupManager.exportSelection(snapshot,
+                Map.of(id, Set.of("pref_liquid_glass_enabled")));
+        assertFalse(manual.contains("source.browser"));
+        assertFalse(manual.contains("pref_spacebar_hidden_browsers"));
+        assertEquals(Set.of(id), GboardPatchesBackupManager.inspectBackup(manual).getModuleIds());
+        core.edit().putBoolean("pref_liquid_glass_enabled", false)
+                .putString("pref_spacebar_search_browser", "other.browser").putInt("new", 2).commit();
+        var mode = GboardPatchesBackupManager.RestoreMode.REPLACE;
+        var preview = GboardPatchesBackupManager.inspectRestore(stores, manual, Set.of(id), mode);
+        assertEquals(1, preview.getDifferenceCount());
+        assertEquals(0, preview.getRemovedCount());
+        var result = GboardPatchesBackupManager.restoreBackup(stores, manual, Set.of(id), mode);
+        assertTrue(result.isSuccess());
+        assertTrue(core.getBoolean("pref_liquid_glass_enabled", false));
+        assertEquals("other.browser", core.getString("pref_spacebar_search_browser", null));
+        assertEquals(2, core.getInt("new", 0));
+    }
+
+    @Test
+    public void partialRestoreFromFullBackupOnlyAppliesReviewedKeys() {
+        var stores = stores();
+        var core = stores.get("gboard_patches_settings");
+        core.edit().putInt("selected", 5).putInt("unchecked", 9)
+                .putString("api_key", "private-value").commit();
+        String full = GboardPatchesBackupManager.exportBackup(stores);
+        assertFalse(full.contains("private-value"));
+        core.edit().putInt("selected", 4).putInt("unchecked", 3)
+                .putInt("keep", 2).putInt("remove", 1).commit();
+        String id = "gboard-patches.core";
+        var scope = Map.of(id, Set.of("selected", "remove"));
+        var mode = GboardPatchesBackupManager.RestoreMode.REPLACE;
+        var result = GboardPatchesBackupManager.restoreBackup(stores, full, Set.of(id), mode, scope);
+        assertTrue(result.isSuccess());
+        assertEquals(5, core.getInt("selected", 0));
+        assertEquals(3, core.getInt("unchecked", 0));
+        assertEquals(2, core.getInt("keep", 0));
+        assertFalse(core.contains("remove"));
+        assertEquals("private-value", core.getString("api_key", null));
+    }
+
+    @Test
+    public void fullBackupIncludesDedicatedStoresAndExcludesCredentials() {
+        var stores = stores();
+        stores.get("gboard_text_shortcuts").edit().putString("pref_text_shortcuts_entries", "[]").commit();
+        stores.get("gboard_manual_incognito").edit().putBoolean("enabled", true).commit();
+        stores.get("gboard_ocr_settings").edit().putString("pref_ocr_engine", "latin").commit();
+        stores.get("gboard_typing_stats").edit().putBoolean("pref_typing_stats_enabled", true).commit();
+        var core = stores.get("gboard_patches_settings");
+        core.edit().putString("access_token", "sensitive").putString("password", "sensitive")
+                .putString("pref_spacebar_search_browser", "browser")
+                .putStringSet("pref_spacebar_hidden_browsers", Set.of("hidden")).commit();
+        String full = GboardPatchesBackupManager.exportBackup(stores);
+        assertFalse(full.contains("sensitive"));
+        assertTrue(full.contains("pref_text_shortcuts_entries"));
+        assertTrue(full.contains("pref_ocr_engine"));
+        assertTrue(full.contains("pref_typing_stats_enabled"));
+        assertTrue(full.contains("pref_spacebar_search_browser"));
+        assertTrue(full.contains("pref_spacebar_hidden_browsers"));
+        assertTrue(full.contains("gboard-patches.manual-incognito"));
+    }
+
+    @Test
+    public void earlierCompleteBackupWithOnlyCoreEffectsRemainsReadable() throws Exception {
+        var stores = stores();
+        var source = new org.json.JSONObject(GboardPatchesBackupManager.exportBackup(stores));
+        var section = source.getJSONObject("sections").getJSONObject("gboardPatches");
+        var core = section.getJSONArray("modules").getJSONObject(0);
+        core.getJSONObject("entries").put("pref_key_effects_palette",
+                new org.json.JSONObject().put("type", "int").put("value", "4"));
+        section.put("modules", new org.json.JSONArray().put(core));
+        var ids = GboardPatchesBackupManager.inspectBackup(source.toString()).getModuleIds();
+        assertTrue(ids.contains("gboard-patches.key-effects"));
+        var result = GboardPatchesBackupManager.restoreBackup(stores, source.toString(), ids);
+        assertTrue(result.isSuccess());
+        assertEquals(4, stores.get(GboardKeyEffectsBackupBridge.MIRROR_PREF_FILE)
+                .getInt("pref_key_effects_palette", 0));
+    }
+
+    @Test
+    public void partialEffectRestoreDoesNotReplaceSiblingPreferences() {
+        var context = org.robolectric.RuntimeEnvironment.getApplication();
+        var core = dev.jason.gboardpatches.extension.settings.GboardPatchesSettings.preferences(context);
+        core.edit().clear().putInt("pref_key_effects_palette", 1)
+                .putInt("pref_custom_key_sounds_volume", 40).commit();
+        String id = "gboard-patches.key-effects";
+        String manual = GboardPatchesBackupManager.exportSelection(
+                GboardPatchesBackupManager.exportBackup(context),
+                Map.of(id, Set.of("pref_key_effects_palette")));
+        core.edit().putInt("pref_key_effects_palette", 9)
+                .putInt("pref_custom_key_sounds_volume", 95).commit();
+        var result = GboardPatchesBackupManager.restoreBackup(context, manual, Set.of(id),
+                GboardPatchesBackupManager.RestoreMode.REPLACE);
+        assertTrue(result.areMirrorsSynchronized());
+        assertEquals(1, core.getInt("pref_key_effects_palette", 0));
+        assertEquals(95, core.getInt("pref_custom_key_sounds_volume", 0));
     }
 
     private static Map<String, SharedPreferences> stores() {

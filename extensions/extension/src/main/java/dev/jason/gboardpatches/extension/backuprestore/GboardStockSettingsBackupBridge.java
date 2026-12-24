@@ -31,8 +31,16 @@ public final class GboardStockSettingsBackupBridge {
     private GboardStockSettingsBackupBridge() {
     }
 
+    static boolean isCredentialKey(String key) {
+        String name = key.toLowerCase(Locale.ROOT).replace("_", "").replace("-", "").replace(".", "");
+        return name.contains("password") || name.contains("passwd") || name.contains("apikey")
+                || name.contains("secret") || name.contains("credential") || name.contains("token")
+                || name.contains("privatekey") || name.contains("cookie") || name.contains("authkey")
+                || name.contains("sessionid") || name.contains("authorization");
+    }
+
     public static boolean isSafeUserPreferenceKey(String key) {
-        if (key == null || key.isEmpty() || key.length() > 120) {
+        if (key == null || key.isEmpty() || key.length() > 120 || isCredentialKey(key)) {
             return false;
         }
         String lower = key.toLowerCase(Locale.ROOT);
@@ -68,18 +76,29 @@ public final class GboardStockSettingsBackupBridge {
     }
 
     public static boolean restoreFromMirror(Context context) {
+        return restoreFromMirror(context, null);
+    }
+
+    static boolean restoreFromMirror(Context context, Set<String> scope) {
         if (context == null) {
             return false;
         }
         try {
-            SharedPreferences mirror = GboardPatchesSettings.openPreferences(context, MIRROR_PREF_FILE);
+            SharedPreferences mirror = GboardPatchesBackupManager.privateStore(
+                    context, MIRROR_PREF_FILE);
             SharedPreferences stock = openStockPreferences(context);
             if (mirror == null || stock == null) {
                 return false;
             }
             SharedPreferences.Editor editor = stock.edit();
+            if (scope != null) {
+                for (String key : scope) {
+                    if (!mirror.contains(key) && isSafeUserPreferenceKey(key)) editor.remove(key);
+                }
+            }
             for (Map.Entry<String, ?> entry : mirror.getAll().entrySet()) {
                 String key = entry.getKey();
+                if (scope != null && !scope.contains(key)) continue;
                 if (!isSafeUserPreferenceKey(key)) {
                     continue;
                 }
