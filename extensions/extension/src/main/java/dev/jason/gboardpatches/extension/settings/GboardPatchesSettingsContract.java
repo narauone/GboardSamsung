@@ -465,7 +465,7 @@ public final class GboardPatchesSettingsContract {
     }
 
     public enum ToolbarIcon {
-        DELETE
+        DELETE, EXPAND_ALL, COLLAPSE_ALL
     }
 
     public static final class ToolbarAction {

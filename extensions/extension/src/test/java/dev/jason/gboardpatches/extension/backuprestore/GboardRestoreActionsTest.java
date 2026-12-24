@@ -49,7 +49,14 @@ public final class GboardRestoreActionsTest {
         var preview = new GboardPatchesRestorePreviewFeature(context, backup, selected,
                 GboardPatchesBackupManager.inspectRestore(context, backup, selected, mode), mode);
 
+        var collapsed = preview.buildScreen(host);
+        assertEquals("Expand all", collapsed.getToolbarActions().get(0).getContentDescription());
+        assertEquals(0, collapsed.getRows().stream().filter(
+                row -> row instanceof GboardPatchesSettingsContract.CheckRow item
+                        && item.expand == null).count());
+        collapsed.getToolbarActions().get(0).getAction().run();
         var review = preview.buildScreen(host);
+        assertEquals("Collapse all", review.getToolbarActions().get(0).getContentDescription());
         assertEquals(101, review.getRows().stream().filter(
                 row -> row instanceof GboardPatchesSettingsContract.CheckRow item
                         && item.expand == null && item.checked).count());

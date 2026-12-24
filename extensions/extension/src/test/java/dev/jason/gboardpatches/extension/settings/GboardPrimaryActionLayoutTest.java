@@ -48,6 +48,7 @@ public final class GboardPrimaryActionLayoutTest {
             shell.layout(0, 0, width, height);
             LinearLayout card = (LinearLayout) footer.getChildAt(0);
             ImageButton keyboard = (ImageButton) card.getChildAt(card.getChildCount() - 1);
+            assertTrue(card.getElevation() > 0);
             assertEquals(96, keyboard.getMeasuredWidth());
             assertTrue(keyboard.getRight() <= card.getWidth());
             assertTrue(keyboard.getLeft() >= card.getChildAt(card.getChildCount() - 2).getRight());

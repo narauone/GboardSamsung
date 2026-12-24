@@ -2409,7 +2409,7 @@ public final class GboardPatchesSettingsActivity extends Activity
         toolbarLeadingRow = new LinearLayout(this);
         toolbarLeadingRow.setOrientation(LinearLayout.HORIZONTAL);
         toolbarLeadingRow.setGravity(Gravity.CENTER_VERTICAL);
-        toolbarLeadingRow.setPadding(0, 0, dp(48), 0);
+        toolbarLeadingRow.setPaddingRelative(0, 0, dp(48), 0);
         toolbarLeadingRow.addView(backButton);
         toolbarLeadingRow.addView(toolbarTitleView);
         toolbarLeadingRow.addView(toolbarActionsView);
@@ -3961,7 +3961,7 @@ public final class GboardPatchesSettingsActivity extends Activity
             screenActionContainer.setVisibility(View.GONE);
         } else {
             LinearLayout card = (LinearLayout) createRowView(primaryAction);
-            card.setPaddingRelative(dp(16), dp(10), dp(10), dp(10));
+            stylePrimaryAction(card, primaryAction.isEnabled());
             card.addView(keyboardPreviewController.createInlineLauncher());
             screenActionContainer.addView(card);
             screenActionContainer.setVisibility(View.VISIBLE);
@@ -3969,6 +3969,24 @@ public final class GboardPatchesSettingsActivity extends Activity
         }
         toolbarTitleForced = fullBleed;
         finishScreenApply();
+    }
+
+    private void stylePrimaryAction(LinearLayout card, boolean enabled) {
+        GradientDrawable surface = new GradientDrawable();
+        surface.setCornerRadius(dp(24));
+        surface.setColor(enabled ? blendColors(palette.surface, palette.accent, 0.13f)
+                : palette.surfaceAlt);
+        surface.setStroke(dp(1), enabled ? blendAlpha(palette.accent, 0.70f) : palette.surfaceStroke);
+        card.setBackground(new RippleDrawable(
+                ColorStateList.valueOf(blendAlpha(palette.accent, RIPPLE_ACCENT_ALPHA)), surface, null));
+        card.setPaddingRelative(dp(16), dp(12), dp(12), dp(12));
+        if (enabled) {
+            card.setElevation(dp(5));
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                card.setOutlineAmbientShadowColor(palette.accent);
+                card.setOutlineSpotShadowColor(palette.accent);
+            }
+        }
     }
 
     // Translate the footer without changing scroll range or reparenting the focused view.
@@ -4213,13 +4231,23 @@ public final class GboardPatchesSettingsActivity extends Activity
             @Override
             protected void onDraw(Canvas canvas) {
                 super.onDraw(canvas);
-                if (action.getIcon() != GboardPatchesSettingsContract.ToolbarIcon.DELETE) {
-                    return;
-                }
                 float density = getResources().getDisplayMetrics().density;
                 float left = (getWidth() - density * 24f) / 2f;
                 float top = (getHeight() - density * 24f) / 2f;
                 paint.setColor(palette.textPrimary);
+                if (action.getIcon() == GboardPatchesSettingsContract.ToolbarIcon.EXPAND_ALL
+                        || action.getIcon() == GboardPatchesSettingsContract.ToolbarIcon.COLLAPSE_ALL) {
+                    boolean down = action.getIcon() == GboardPatchesSettingsContract.ToolbarIcon.EXPAND_ALL;
+                    float sign = down ? 1f : -1f;
+                    float center = getWidth() / 2f;
+                    for (int i = -1; i <= 1; i += 2) {
+                        float y = getHeight() / 2f + (3.5f * i - 2.5f * sign) * density;
+                        float tip = y + sign * 5f * density;
+                        canvas.drawLine(center - 6f * density, y, center, tip, paint);
+                        canvas.drawLine(center, tip, center + 6f * density, y, paint);
+                    }
+                    return;
+                }
                 canvas.drawLine(left + 5f * density, top + 6f * density,
                         left + 19f * density, top + 6f * density, paint);
                 canvas.drawLine(left + 9f * density, top + 3.5f * density,
@@ -5577,7 +5605,7 @@ public final class GboardPatchesSettingsActivity extends Activity
                 1f);
         textParams.gravity = Gravity.CENTER_VERTICAL;
         textColumn.setLayoutParams(textParams);
-        textColumn.setPadding(0, 0, trailingSpacing ? dp(16) : 0, 0);
+        textColumn.setPaddingRelative(0, 0, trailingSpacing ? dp(16) : 0, 0);
         return textColumn;
     }
 

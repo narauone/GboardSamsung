@@ -81,7 +81,6 @@ class GboardBackupSelectionFeature implements LocalSearch {
                 if (!selected.isEmpty()) groups.put(id, selected);
             });
         }
-        expanded.addAll(groups.keySet());
     }
 
     static GboardBackupSelectionFeature restorePicker(Context context, String json, RestoreMode mode) {
@@ -116,7 +115,6 @@ class GboardBackupSelectionFeature implements LocalSearch {
         if (items.isEmpty()) return;
         titles.put(id, GboardPatchesBackupManager.localizedModuleName(context, id, name));
         groups.put(id, items);
-        if (review) expanded.add(id);
     }
 
     @Override
@@ -231,7 +229,23 @@ class GboardBackupSelectionFeature implements LocalSearch {
                 Collections.singletonList(new StatusBlock(label + " · " + count, summary, StatusTone.INFO)),
                 sections, RefreshPolicy.none(), PanelStyle.FLAT,
                 GboardBackupActionCardFactory.primaryAction(text(action), subtitle, enabled,
-                        () -> advance(host)));
+                        () -> advance(host)), expansionActions(host), false);
+    }
+
+    private List<ToolbarAction> expansionActions(FeatureHost host) {
+        // Search temporarily unfolds matches without altering the user's previous expansion state.
+        if (!query.isEmpty() || groups.isEmpty()) return Collections.emptyList();
+        boolean collapse = expanded.containsAll(groups.keySet());
+        return Collections.singletonList(new ToolbarAction(
+                text(collapse ? R.string.gboard_patches_backup_collapse_all
+                        : R.string.gboard_patches_backup_expand_all),
+                collapse ? ToolbarIcon.COLLAPSE_ALL : ToolbarIcon.EXPAND_ALL, () -> {
+                    synchronized (selectionLock) {
+                        if (collapse) expanded.clear();
+                        else expanded.addAll(groups.keySet());
+                    }
+                    GboardPatchesSettingsContract.refresh(host);
+                }));
     }
 
     private void advance(FeatureHost host) {

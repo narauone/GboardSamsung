@@ -96,6 +96,35 @@ public class GboardBackupSelectionTest {
         assertEquals(Collections.singletonList(GLASS), modules.get(0).getKeys());
     }
 
+    @Test public void expansionIsIndependentOfSelectionAndStartsClosedOnBothBackupScreens() {
+        click(root, "Backup");
+        host.choice.accept("manual");
+        var picker = (LocalSearch) host.getOpenedFeature();
+        var initial = picker.buildScreen(host);
+        assertEquals(ToolbarIcon.EXPAND_ALL, initial.getToolbarActions().get(0).getIcon());
+        initial.getToolbarActions().get(0).getAction().run();
+        click(picker.buildScreen(host), "Sample b");
+        var opened = picker.buildScreen(host);
+        assertEquals(ToolbarIcon.COLLAPSE_ALL, opened.getToolbarActions().get(0).getIcon());
+        opened.getPrimaryAction().getAction().run();
+        var review = (LocalSearch) host.getOpenedFeature();
+        var closed = review.buildScreen(host);
+        assertEquals(ToolbarIcon.EXPAND_ALL, closed.getToolbarActions().get(0).getIcon());
+        assertTrue(closed.getRows().stream().noneMatch(row -> row instanceof CheckRow item
+                && (item.expanded || item.expand == null)));
+        closed.getToolbarActions().get(0).getAction().run();
+        var expanded = review.buildScreen(host);
+        assertTrue(((CheckRow) row(expanded, "Sample a")).checked);
+        assertTrue(expanded.getRows().stream().noneMatch(row -> "Sample b".equals(row.getTitle())));
+        expanded.getToolbarActions().get(0).getAction().run();
+        review.setQuery("Sample");
+        assertTrue(review.buildScreen(host).getToolbarActions().isEmpty());
+        review.setQuery("");
+        assertEquals(ToolbarIcon.EXPAND_ALL,
+                review.buildScreen(host).getToolbarActions().get(0).getIcon());
+        assertFalse(((CheckRow) row(picker.buildScreen(host), "Sample b")).checked);
+    }
+
     @Test public void fullReplaceOnlyAppliesReviewedChangesEvenIfNewKeysArrive() {
         click(root, "Backup");
         host.choice.accept("full");
