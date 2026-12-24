@@ -54,7 +54,7 @@ public final class GboardBackupRestoreLocalizationTest {
                     new GboardPatchesRestorePreviewFeature(
                             englishContext, "{}", Collections.emptySet(), preview);
 
-            assertEquals("Restore differences", feature.getEntryTitle());
+            assertEquals("Review differences", feature.getEntryTitle());
             assertEnglish(feature.buildScreen(new TestHost(englishContext)));
 
             GboardPatchesBackupManager.RestoreResult result =

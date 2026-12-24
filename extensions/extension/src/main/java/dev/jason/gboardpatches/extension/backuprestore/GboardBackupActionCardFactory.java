@@ -11,14 +11,21 @@ import android.view.ViewGroup;
 import android.widget.LinearLayout;
 import android.widget.TextView;
 
+import dev.jason.gboardpatches.extension.settings.GboardPatchesIcons;
 import dev.jason.gboardpatches.extension.settings.GboardPatchesSettingsContract;
 
-/**
- * Shared Material 3 / One UI accented button card (tinted fill + crisp stroke + bold accent text)
- * used consistently across Restore Preview and Restore Result screens.
- */
+/** Actions for the restore preview and result screens. */
 final class GboardBackupActionCardFactory {
     private GboardBackupActionCardFactory() {
+    }
+
+    static GboardPatchesSettingsContract.CommandRow primaryAction(
+            String title, String summary, boolean enabled, Runnable onClick) {
+        GboardPatchesSettingsContract.CommandRow action =
+                new GboardPatchesSettingsContract.CommandRow(title, summary, enabled, onClick);
+        action.setDecoration(new GboardPatchesSettingsContract.RowDecoration()
+                .leadingIcon(GboardPatchesIcons.BACKUP, "blue"));
+        return action;
     }
 
     static GboardPatchesSettingsContract.CustomViewRow create(

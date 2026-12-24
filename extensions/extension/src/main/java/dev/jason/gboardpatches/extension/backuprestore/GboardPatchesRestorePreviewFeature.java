@@ -134,7 +134,7 @@ final class GboardPatchesRestorePreviewFeature
 
     @Override
     public String getEntryTitle() {
-        return text(R.string.gboard_patches_backup_restore_preview_title);
+        return text(R.string.gboard_patches_backup_restore_modules_action);
     }
 
     @Override
@@ -150,7 +150,7 @@ final class GboardPatchesRestorePreviewFeature
                 : text(R.string.gboard_patches_backup_mode_replace);
         List<GboardPatchesSettingsContract.StatusBlock> status = Collections.singletonList(
                 new GboardPatchesSettingsContract.StatusBlock(
-                        text(R.string.gboard_patches_backup_restore_preview_overall) + " · " + modeName,
+                        text(R.string.gboard_patches_backup_restore_preview_overall),
                         text(R.string.gboard_patches_backup_restore_preview_summary,
                                 preview.getAddedCount(), preview.getChangedCount(),
                                 preview.getRemovedCount(), preview.getUnchangedCount()),
@@ -191,19 +191,14 @@ final class GboardPatchesRestorePreviewFeature
                             null,
                             false))));
         }
-        sections.add(new GboardPatchesSettingsContract.Section(
-                text(R.string.gboard_patches_backup_restore_action_title),
-                null,
-                GboardPatchesSettingsContract.SectionStyle.DEFAULT,
-                Collections.singletonList(
-                        GboardBackupActionCardFactory.create(
-                                text(R.string.gboard_patches_backup_restore_preview_action),
-                                null,
-                                preview.getDifferenceCount() > 0,
-                                () -> restore(host)))));
         return new GboardPatchesSettingsContract.Screen(
                 getEntryTitle(), "Gboard", getEntryTitle(), null,
-                status, sections);
+                status, sections,
+                GboardPatchesSettingsContract.RefreshPolicy.none(),
+                GboardPatchesSettingsContract.PanelStyle.FLAT,
+                GboardBackupActionCardFactory.primaryAction(
+                        text(R.string.gboard_patches_backup_restore_preview_action),
+                        modeName, preview.getDifferenceCount() > 0, () -> restore(host)));
     }
 
     private static boolean isTelemetryNoiseKey(String key) {
