@@ -688,16 +688,24 @@ public final class GboardPatchesSettingsActivity extends Activity
 
     private void confirmHideApp(String packageName, String label, Runnable hide) {
         LinearLayout header = new LinearLayout(this);
-        header.setPadding(dp(24), dp(24), dp(24), 0);
+        LinearLayout body = new LinearLayout(this);
+        body.setOrientation(LinearLayout.VERTICAL);
+        body.setPaddingRelative(dp(24), dp(24), dp(24), dp(12));
         header.setGravity(Gravity.CENTER_VERTICAL);
         LinearLayout.LayoutParams icon = new LinearLayout.LayoutParams(dp(36), dp(36));
         icon.setMarginEnd(dp(16));
         header.addView(buildAppChoiceIcon(packageName), icon);
-        header.addView(buildRowTitle(label));
+        header.addView(buildRowTitle(label), new LinearLayout.LayoutParams(
+                0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        body.addView(header);
+        TextView message = buildRowSummary(GboardSettingsText.format(this,
+                R.string.gboard_patches_spacebar_browser_hide, label), false);
+        LinearLayout.LayoutParams messageParams = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        messageParams.topMargin = dp(16);
+        body.addView(message, messageParams);
         AlertDialog dialog = new AlertDialog.Builder(this)
-                .setCustomTitle(header)
-                .setMessage(GboardSettingsText.format(this,
-                        R.string.gboard_patches_spacebar_browser_hide, label))
+                .setView(buildCappedScrollView(body, 0.55f))
                 .setNegativeButton(text(R.string.gboard_patches_dialog_cancel), null)
                 .setPositiveButton(text(R.string.gboard_patches_browser_hide_action),
                         (ignored, which) -> runSafely("hide search app", hide))
@@ -706,10 +714,8 @@ public final class GboardPatchesSettingsActivity extends Activity
         dialog.show();
         onManagedDialogShown();
         tintDialogButtons(dialog);
-        TextView action = dialog.getButton(AlertDialog.BUTTON_POSITIVE);
-        action.setCompoundDrawablePadding(dp(6));
-        action.setCompoundDrawablesRelativeWithIntrinsicBounds(
-                createIcon(GboardPatchesIcons.DELETE, palette.accent), null, null, null);
+        dialog.getButton(AlertDialog.BUTTON_POSITIVE).setMinHeight(dp(48));
+        dialog.getButton(AlertDialog.BUTTON_NEGATIVE).setMinHeight(dp(48));
     }
 
     private final class HiddenAppRows {

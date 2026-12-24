@@ -78,8 +78,11 @@ public final class GboardPatchesAppChoiceDialogTest {
             Assert.assertFalse(row.getChildAt(row.getChildCount() - 1) instanceof ImageButton);
             Assert.assertTrue(row.performLongClick());
             AlertDialog confirm = (AlertDialog) ShadowDialog.getLatestDialog();
-            Assert.assertNotNull(confirm.getButton(AlertDialog.BUTTON_POSITIVE)
-                    .getCompoundDrawablesRelative()[0]);
+            for (int action : new int[] {AlertDialog.BUTTON_POSITIVE, AlertDialog.BUTTON_NEGATIVE}) {
+                TextView button = confirm.getButton(action);
+                for (var drawable : button.getCompoundDrawablesRelative()) Assert.assertNull(drawable);
+                Assert.assertTrue(button.getMinHeight() >= 48 * confirm.getContext().getResources().getDisplayMetrics().density);
+            }
             confirm.getButton(AlertDialog.BUTTON_NEGATIVE).performClick();
             Shadows.shadowOf(Looper.getMainLooper()).idle();
             Assert.assertTrue(removed.isEmpty());
