@@ -7,6 +7,8 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
 import java.util.List;
+import java.util.Set;
+import java.util.function.Predicate;
 
 public final class GboardPatchesSettingsContract {
     public interface Feature {
@@ -103,7 +105,8 @@ public final class GboardPatchesSettingsContract {
 
         default void showChoiceDialog(String title, String[] labels, String[] values,
                 String currentValue, String customValue, Runnable customAction,
-                StringValueConsumer valueConsumer, String[] iconPackages) {
+                StringValueConsumer valueConsumer, Set<String> hiddenPackages,
+                Predicate<String> hidePackage) {
             showChoiceDialog(title, labels, values, currentValue, customValue, customAction,
                     valueConsumer);
         }
@@ -213,9 +216,10 @@ public final class GboardPatchesSettingsContract {
     }
 
     public static void showAppChoiceDialog(FeatureHost host, String title, String[] labels,
-            String[] packages, String currentValue, StringValueConsumer valueConsumer) {
+            String[] packages, String currentValue, Set<String> hiddenPackages,
+            Predicate<String> hidePackage, StringValueConsumer valueConsumer) {
         submit(host, adapter -> adapter.showChoiceDialog(title, labels, packages, currentValue,
-                null, null, valueConsumer, packages));
+                null, null, valueConsumer, hiddenPackages, hidePackage));
     }
 
     public static void showMultiChoiceDialog(FeatureHost host, String title,

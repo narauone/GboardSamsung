@@ -22,6 +22,9 @@ import org.robolectric.annotation.Config;
 import org.robolectric.annotation.ConscryptMode;
 import org.robolectric.shadows.ShadowPackageManager;
 
+import java.util.Set;
+import java.util.function.Predicate;
+
 import dev.jason.gboardpatches.extension.settings.GboardPatchesSettings;
 import dev.jason.gboardpatches.extension.settings.GboardPatchesSettingsContract;
 import dev.jason.gboardpatches.extension.settings.GboardPatchesSettingsTestHost;
@@ -56,6 +59,7 @@ public final class GboardSpacebarWebSearchTest {
         IntentFilter filter = new IntentFilter(Intent.ACTION_VIEW);
         filter.addCategory(Intent.CATEGORY_DEFAULT);
         filter.addCategory(Intent.CATEGORY_BROWSABLE);
+        filter.addDataScheme("http");
         filter.addDataScheme("https");
         if (host != null) filter.addDataAuthority(host, null);
         pm.addIntentFilterForActivity(component, filter);
@@ -91,10 +95,11 @@ public final class GboardSpacebarWebSearchTest {
             @Override
             public void showChoiceDialog(String title, String[] labels, String[] values,
                     String current, String custom, Runnable action,
-                    GboardPatchesSettingsContract.StringValueConsumer consumer, String[] iconPackages) {
+                    GboardPatchesSettingsContract.StringValueConsumer consumer,
+                    Set<String> hidden, Predicate<String> hide) {
                 Assert.assertArrayEquals(new String[] {"Google"}, labels);
-                Assert.assertArrayEquals(new String[] {google}, iconPackages);
-                Assert.assertArrayEquals(iconPackages, values);
+                Assert.assertArrayEquals(new String[] {google}, values);
+                Assert.assertTrue(hidden.isEmpty());
                 Assert.assertEquals("", current);
                 consumer.accept(values[0]);
             }
@@ -122,15 +127,73 @@ public final class GboardSpacebarWebSearchTest {
 
     @Test
     public void nativeSearchIsDynamicAndNeverFallsBackToAnotherPackage() {
-        installSearchApp("test.search", "Search");
+        String google = "com.google.android.googlequicksearchbox";
+        installSearchApp(google, "Google");
         install("test.browser", null);
-        Assert.assertTrue(GboardSpacebarWebSearch.browserLabels(app).containsKey("test.search"));
-        GboardSpacebarGestureSettings.writeSearchBrowser(app, "test.search");
+        Assert.assertTrue(GboardSpacebarWebSearch.browserLabels(app).containsKey(google));
+        GboardSpacebarGestureSettings.writeSearchBrowser(app, google);
         search("   ");
         Shadows.shadowOf(app.getPackageManager()).removeActivity(
-                new ComponentName("test.search", "test.search.Search"));
+                new ComponentName(google, google + ".Search"));
+        Assert.assertFalse(GboardSpacebarWebSearch.browserLabels(app).containsKey(google));
         search("do not redirect");
         Assert.assertNull(Shadows.shadowOf(app).getNextStartedActivity());
+    }
+
+    @Test
+    public void webSearchAndLinkHandlingAloneCannotReceiveSelections() {
+        installSearchApp("test.manager", "App Manager");
+        installLinkHandler("test.manager", null);
+        Assert.assertFalse(GboardSpacebarWebSearch.browserLabels(app).containsKey("test.manager"));
+        GboardSpacebarGestureSettings.writeSearchBrowser(app, "test.manager");
+        search("old preference");
+        Assert.assertNull(Shadows.shadowOf(app).getNextStartedActivity());
+    }
+
+    @Test
+    public void hidingClearsOnlyTheSelectedBrowserAndReopeningDiscoversNewInstalls() {
+        install("test.first", null);
+        GboardSpacebarGestureSettings.writeLongPressAction(app, GboardSpacebarGestureSettings.WEB_SEARCH);
+        GboardSpacebarGestureSettings.writeSearchBrowser(app, "test.first");
+        class PickerHost extends GboardPatchesSettingsTestHost {
+            int opens;
+
+            PickerHost(Application context) {
+                super(context);
+            }
+
+            @Override
+            public void showChoiceDialog(String title, String[] labels, String[] values,
+                    String current, String custom, Runnable action,
+                    GboardPatchesSettingsContract.StringValueConsumer consumer,
+                    Set<String> hidden, Predicate<String> hide) {
+                if (opens++ == 0) {
+                    Assert.assertArrayEquals(new String[] {"test.first"}, values);
+                    Assert.assertTrue(hide.test(current));
+                } else {
+                    Assert.assertEquals("", current);
+                    Assert.assertTrue(hidden.contains("test.first"));
+                    Assert.assertTrue(java.util.Arrays.asList(values).contains("test.new"));
+                    consumer.accept("test.first");
+                    Assert.assertTrue(hide.test("test.new"));
+                }
+            }
+        }
+        PickerHost host = new PickerHost(app);
+        GboardLanguageSettingsFeature feature = new GboardLanguageSettingsFeature(app);
+        GboardPatchesSettingsContract.SelectorRow picker = (GboardPatchesSettingsContract.SelectorRow)
+                feature.buildScreen(host).getSections().get(1).getItems().get(1);
+        picker.getAction().run();
+        search("nothing selected");
+        Assert.assertNull(Shadows.shadowOf(app).getNextStartedActivity());
+        install("test.new", null);
+        picker.getAction().run();
+        Assert.assertEquals(2, host.opens);
+        Assert.assertEquals(java.util.Collections.singleton("test.new"),
+                GboardSpacebarGestureSettings.hiddenBrowsers(app));
+        search("restored");
+        Assert.assertEquals("test.first",
+                Shadows.shadowOf(app).getNextStartedActivity().getComponent().getPackageName());
     }
 
     @Test

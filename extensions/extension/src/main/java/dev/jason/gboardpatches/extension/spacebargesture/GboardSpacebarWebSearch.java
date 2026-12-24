@@ -21,6 +21,8 @@ import java.util.Set;
 import dev.jason.gboardpatches.extension.textshortcuts.GboardTextShortcutsRuntime;
 
 final class GboardSpacebarWebSearch {
+    private static final String GOOGLE_APP = "com.google.android.googlequicksearchbox";
+
     private GboardSpacebarWebSearch() {
     }
 
@@ -57,15 +59,23 @@ final class GboardSpacebarWebSearch {
         }
         Map<String, ActivityInfo> result = handlers(pm, browserIntent());
         result.keySet().retainAll(packages);
+        result.remove(GOOGLE_APP);
+        result.keySet().retainAll(handlers(pm, browserIntent()
+                .setData(Uri.parse("http://example.invalid/"))).keySet());
         return result;
+    }
+
+    // Other apps (including link dispatchers) can also declare WEB_SEARCH.
+    private static Intent googleSearchIntent() {
+        return new Intent(Intent.ACTION_WEB_SEARCH).setPackage(GOOGLE_APP);
     }
 
     static Map<String, String> browserLabels(Context context) {
         Map<String, String> labels = new LinkedHashMap<>();
         try {
             PackageManager pm = context.getPackageManager();
-            Map<String, ActivityInfo> choices = handlers(pm, new Intent(Intent.ACTION_WEB_SEARCH));
-            choices.putAll(browsers(pm));
+            Map<String, ActivityInfo> choices = browsers(pm);
+            choices.putAll(handlers(pm, googleSearchIntent()));
             for (ActivityInfo info : choices.values()) {
                 labels.put(info.packageName, info.applicationInfo.loadLabel(pm).toString());
             }
@@ -100,19 +110,19 @@ final class GboardSpacebarWebSearch {
                     c -> Character.isWhitespace(c) || Character.isSpaceChar(c))) return;
 
             PackageManager pm = context.getPackageManager();
-            ActivityInfo target = browsers(pm).get(preferred);
             Intent launch;
-            if (target != null) {
+            ActivityInfo target;
+            if (GOOGLE_APP.equals(preferred)) {
+                launch = googleSearchIntent();
+                target = handlers(pm, launch).get(preferred);
+                launch.putExtra(SearchManager.QUERY, selected.toString());
+            } else {
+                target = browsers(pm).get(preferred);
                 Uri url = Uri.parse("https://www.google.com/search").buildUpon()
                         .appendQueryParameter("q", selected.toString()).build();
                 launch = browserIntent().setData(url);
-            } else {
-                // The Google app accepts native searches without being a general browser.
-                launch = new Intent(Intent.ACTION_WEB_SEARCH);
-                target = handlers(pm, launch).get(preferred);
-                if (target == null) return;
-                launch.putExtra(SearchManager.QUERY, selected.toString());
             }
+            if (target == null) return;
             // Pin the component so neither a chooser nor another app can receive the selection.
             context.startActivity(launch
                     .setComponent(new ComponentName(target.packageName, target.name))

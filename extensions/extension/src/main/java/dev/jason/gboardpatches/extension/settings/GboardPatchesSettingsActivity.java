@@ -98,6 +98,7 @@ import java.lang.reflect.Proxy;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.RejectedExecutionException;
+import java.util.function.Predicate;
 
 import dev.jason.gboardpatches.extension.R;
 import dev.jason.gboardpatches.extension.BuildConfig;
@@ -543,7 +544,7 @@ public final class GboardPatchesSettingsActivity extends Activity
     public void showChoiceDialog(String title, String[] labels, String[] values,
             String currentValue, String customValue, Runnable customAction,
             GboardPatchesSettingsContract.StringValueConsumer valueConsumer,
-            String[] iconPackages) {
+            Set<String> hiddenPackages, Predicate<String> hidePackage) {
         int checkedIndex = resolveCheckedIndex(values, currentValue);
         final Runnable[] pendingSelectionAction = new Runnable[1];
         Dialog dialog = buildBottomSheetDialog();
@@ -561,6 +562,7 @@ public final class GboardPatchesSettingsActivity extends Activity
 
         LinearLayout optionsLayout = new LinearLayout(this);
         optionsLayout.setOrientation(LinearLayout.VERTICAL);
+        HiddenAppRows hidden = hiddenPackages == null ? null : new HiddenAppRows();
         int optionCount = Math.min(labels.length, values.length);
         for (int index = 0; index < optionCount; index++) {
             String selectedValue = values[index];
@@ -569,7 +571,8 @@ public final class GboardPatchesSettingsActivity extends Activity
             LinearLayout optionRow = new LinearLayout(this);
             optionRow.setOrientation(LinearLayout.HORIZONTAL);
             optionRow.setGravity(Gravity.CENTER_VERTICAL);
-            optionRow.setPadding(dp(24), dp(14), dp(24), dp(14));
+            if (hidden == null) optionRow.setPadding(dp(24), dp(14), dp(24), dp(14));
+            else optionRow.setPaddingRelative(dp(24), dp(4), dp(12), dp(4));
             optionRow.setMinimumHeight(dp(56));
             optionRow.setClickable(true);
             optionRow.setFocusable(true);
@@ -593,14 +596,14 @@ public final class GboardPatchesSettingsActivity extends Activity
             }
             LinearLayout.LayoutParams radioParams =
                     new LinearLayout.LayoutParams(dp(20), dp(20));
-            if (iconPackages == null) radioParams.rightMargin = dp(16);
+            if (hidden == null) radioParams.rightMargin = dp(16);
             else radioParams.setMarginEnd(dp(16));
             optionRow.addView(radioFrame, radioParams);
 
-            if (iconPackages != null && index < iconPackages.length) {
+            if (hidden != null) {
                 LinearLayout.LayoutParams iconParams = new LinearLayout.LayoutParams(dp(28), dp(28));
                 iconParams.setMarginEnd(dp(12));
-                optionRow.addView(buildAppChoiceIcon(iconPackages[index]), iconParams);
+                optionRow.addView(buildAppChoiceIcon(selectedValue), iconParams);
             }
 
             TextView labelView = new TextView(this);
@@ -625,8 +628,28 @@ public final class GboardPatchesSettingsActivity extends Activity
                         });
                 dialog.dismiss();
             });
+            if (hidden != null) {
+                if (hiddenPackages.contains(selectedValue)) {
+                    hidden.add(optionRow, radioFrame);
+                    continue;
+                }
+                ImageButton remove = buildIconButton(GboardPatchesIcons.DELETE, palette.textSecondary,
+                        GboardSettingsText.format(this, R.string.gboard_patches_spacebar_browser_hide,
+                                labels[index]));
+                remove.setOnClickListener(view -> {
+                    if (!hidePackage.test(selectedValue)) return;
+                    optionsLayout.removeView(optionRow);
+                    optionRow.removeView(remove);
+                    hidden.add(optionRow, radioFrame);
+                });
+                optionRow.addView(remove, new LinearLayout.LayoutParams(dp(48), dp(48)));
+            }
             optionsLayout.addView(optionRow, new LinearLayout.LayoutParams(
                     ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        }
+        if (hidden != null) {
+            optionsLayout.addView(hidden.toggle);
+            optionsLayout.addView(hidden.rows);
         }
         sheet.addView(buildCappedScrollView(optionsLayout, 0.6f));
 
@@ -655,7 +678,42 @@ public final class GboardPatchesSettingsActivity extends Activity
             String currentValue, String customValue, Runnable customAction,
             GboardPatchesSettingsContract.StringValueConsumer valueConsumer) {
         showChoiceDialog(title, labels, values, currentValue, customValue, customAction,
-                valueConsumer, null);
+                valueConsumer, null, null);
+    }
+
+    private final class HiddenAppRows {
+        final TextView toggle = new TextView(GboardPatchesSettingsActivity.this);
+        final LinearLayout rows = new LinearLayout(GboardPatchesSettingsActivity.this);
+
+        HiddenAppRows() {
+            rows.setOrientation(LinearLayout.VERTICAL);
+            rows.setVisibility(View.GONE);
+            toggle.setVisibility(View.GONE);
+            toggle.setText(text(R.string.gboard_patches_spacebar_browser_restore));
+            toggle.setTextColor(palette.accent);
+            toggle.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15f);
+            toggle.setTypeface(mediumTypeface());
+            toggle.setPaddingRelative(dp(24), dp(12), dp(24), dp(12));
+            toggle.setMinHeight(dp(52));
+            toggle.setGravity(Gravity.CENTER_VERTICAL);
+            toggle.setBackground(buildRippleDrawable(0));
+            toggle.setCompoundDrawablePadding(dp(12));
+            toggle.setCompoundDrawablesRelativeWithIntrinsicBounds(
+                    createIcon(GboardPatchesIcons.BACKUP, palette.accent), null, null, null);
+            toggle.setOnClickListener(view -> {
+                boolean expand = rows.getVisibility() != View.VISIBLE;
+                rows.setVisibility(expand ? View.VISIBLE : View.GONE);
+                if (expand) rows.post(() -> rows.getChildAt(0).requestRectangleOnScreen(
+                        new Rect(0, 0, rows.getWidth(), dp(56))));
+            });
+        }
+
+        void add(LinearLayout row, View radio) {
+            row.setSelected(false);
+            radio.setVisibility(View.GONE);
+            rows.addView(row);
+            toggle.setVisibility(View.VISIBLE);
+        }
     }
 
     private ImageView buildAppChoiceIcon(String packageName) {

@@ -189,8 +189,14 @@ public final class GboardLanguageSettingsFeature
                         if (choices.isEmpty()) return;
                         GboardPatchesSettingsContract.showAppChoiceDialog(host, browserTitle,
                                 choices.values().toArray(new String[0]),
-                                choices.keySet().toArray(new String[0]), browser,
+                                choices.keySet().toArray(new String[0]),
+                                GboardSpacebarGestureSettings.readSearchBrowser(context),
+                                GboardSpacebarGestureSettings.hiddenBrowsers(context),
                                 value -> {
+                                    boolean saved = GboardSpacebarGestureSettings.hideSearchBrowser(context, value);
+                                    if (saved) GboardPatchesSettingsContract.refresh(host);
+                                    return saved;
+                                }, value -> {
                                     GboardSpacebarGestureSettings.writeSearchBrowser(context, value);
                                     GboardPatchesSettingsContract.refresh(host);
                                 });

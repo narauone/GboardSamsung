@@ -6,6 +6,7 @@ import android.graphics.drawable.ColorDrawable;
 import android.os.Looper;
 import android.view.View;
 import android.view.ViewGroup;
+import android.widget.ImageButton;
 import android.widget.ImageView;
 import android.widget.TextView;
 
@@ -20,6 +21,7 @@ import org.robolectric.shadows.ShadowDialog;
 import org.robolectric.util.ReflectionHelpers;
 
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.List;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.TimeUnit;
@@ -39,7 +41,7 @@ public final class GboardPatchesAppChoiceDialogTest {
             GboardPatchesSettingsContract.showAppChoiceDialog(activity, "Browser",
                     new String[] {"Browser", "Browser", "Removed"},
                     new String[] {"test.second", "test.first", "test.removed"},
-                    "test.second", ignored -> { });
+                    "test.second", Collections.emptySet(), ignored -> true, ignored -> { });
             Shadows.shadowOf(Looper.getMainLooper()).idle();
             ExecutorService executor = ReflectionHelpers.getField(activity, "backgroundStateExecutor");
             executor.submit(() -> { }).get(5, TimeUnit.SECONDS);
@@ -60,6 +62,41 @@ public final class GboardPatchesAppChoiceDialogTest {
     }
 
     @Test
+    public void trashMovesLastRowIntoRestoreSectionWithoutSelectingOrClosing() {
+        try (var controller = Robolectric.buildActivity(GboardPatchesSettingsActivity.class).setup()) {
+            List<String> removed = new ArrayList<>();
+            List<String> selected = new ArrayList<>();
+            GboardPatchesSettingsContract.showAppChoiceDialog(controller.get(), "Browser",
+                    new String[] {"First", "Second"}, new String[] {"one", "two"}, "one",
+                    Collections.singleton("two"), removed::add, selected::add);
+            Dialog dialog = ShadowDialog.getLatestDialog();
+            List<ImageView> icons = new ArrayList<>();
+            collectIcons(dialog.getWindow().getDecorView(), icons);
+            ViewGroup row = (ViewGroup) icons.get(0).getParent();
+            ViewGroup options = (ViewGroup) row.getParent();
+            ImageButton delete = (ImageButton) row.getChildAt(row.getChildCount() - 1);
+            Assert.assertEquals("Hide First from this list", delete.getContentDescription());
+            delete.performClick();
+            Assert.assertEquals(Collections.singletonList("one"), removed);
+            Assert.assertTrue(selected.isEmpty());
+            Assert.assertTrue(dialog.isShowing());
+            Assert.assertFalse(row.isSelected());
+            Assert.assertEquals(2, options.getChildCount());
+            ViewGroup hidden = (ViewGroup) row.getParent();
+            Assert.assertEquals(View.GONE, hidden.getVisibility());
+            TextView restore = (TextView) options.getChildAt(0);
+            Assert.assertEquals("Restore and select a hidden app", restore.getText().toString());
+            restore.performClick();
+            Assert.assertEquals(View.VISIBLE, hidden.getVisibility());
+            Assert.assertEquals(2, hidden.getChildCount());
+            row.performClick();
+            Shadows.shadowOf(Looper.getMainLooper()).idle();
+            Assert.assertEquals(Collections.singletonList("one"), selected);
+            Assert.assertFalse(dialog.isShowing());
+        }
+    }
+
+    @Test
     public void ordinaryChoiceRowsStayTextOnly() {
         try (var controller = Robolectric.buildActivity(GboardPatchesSettingsActivity.class).setup()) {
             controller.get().showChoiceDialog("Action", new String[] {"Cursor Control", "Web Search"},
@@ -73,6 +110,7 @@ public final class GboardPatchesAppChoiceDialogTest {
     }
 
     private static void collectIcons(View view, List<ImageView> icons) {
+        if (view instanceof ImageButton) return;
         if (view instanceof ImageView icon) {
             ViewGroup row = (ViewGroup) icon.getParent();
             Assert.assertTrue(row.getChildAt(row.indexOfChild(icon) + 1) instanceof TextView);
