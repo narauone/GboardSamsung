@@ -21,8 +21,6 @@ import java.util.Set;
 import dev.jason.gboardpatches.extension.textshortcuts.GboardTextShortcutsRuntime;
 
 final class GboardSpacebarWebSearch {
-    static final String SYSTEM_DEFAULT = "system_default";
-
     private GboardSpacebarWebSearch() {
     }
 
@@ -80,6 +78,9 @@ final class GboardSpacebarWebSearch {
     static void search(Context context, EditorInfo editor, InputConnection connection,
             EditText internalEditor) {
         try {
+            String preferred = GboardSpacebarGestureSettings.readSearchBrowser(context);
+            if (preferred.isEmpty()) return;
+
             CharSequence selected;
             if (internalEditor != null) {
                 EditorInfo internalInfo = new EditorInfo();
@@ -98,15 +99,7 @@ final class GboardSpacebarWebSearch {
             if (selected == null || selected.toString().codePoints().allMatch(
                     c -> Character.isWhitespace(c) || Character.isSpaceChar(c))) return;
 
-            String preferred = GboardSpacebarGestureSettings.readSearchBrowser(context);
             PackageManager pm = context.getPackageManager();
-            boolean systemDefault = SYSTEM_DEFAULT.equals(preferred);
-            if (systemDefault) {
-                ResolveInfo resolved = pm.resolveActivity(
-                        browserIntent(), PackageManager.MATCH_DEFAULT_ONLY);
-                if (resolved == null || resolved.activityInfo == null) return;
-                preferred = resolved.activityInfo.packageName;
-            }
             ActivityInfo target = browsers(pm).get(preferred);
             Intent launch;
             if (target != null) {
@@ -115,7 +108,6 @@ final class GboardSpacebarWebSearch {
                 launch = browserIntent().setData(url);
             } else {
                 // The Google app accepts native searches without being a general browser.
-                if (systemDefault) return;
                 launch = new Intent(Intent.ACTION_WEB_SEARCH);
                 target = handlers(pm, launch).get(preferred);
                 if (target == null) return;

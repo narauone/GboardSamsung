@@ -67,9 +67,9 @@ public final class GboardSpacebarGestureSettings {
     }
 
     static String readSearchBrowser(Context context) {
-        return GboardPatchesSettings.readRuntimeSetting(context,
-                prefs -> prefs.getString(PREF_SEARCH_BROWSER, GboardSpacebarWebSearch.SYSTEM_DEFAULT),
-                "");
+        String browser = GboardPatchesSettings.readRuntimeSetting(context,
+                prefs -> prefs.getString(PREF_SEARCH_BROWSER, ""), "");
+        return "system_default".equals(browser) ? "" : browser;
     }
 
     static boolean writeSearchBrowser(Context context, String browser) {

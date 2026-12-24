@@ -6,7 +6,6 @@ import android.util.Log;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
-import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 
@@ -183,18 +182,14 @@ public final class GboardLanguageSettingsFeature
         if (search) {
             String browserTitle = text(context, R.string.gboard_patches_spacebar_browser_title);
             String browser = GboardSpacebarGestureSettings.readSearchBrowser(context);
-            String system = text(context, R.string.gboard_patches_floating_web_search_browser_system_default);
-            String current = GboardSpacebarWebSearch.SYSTEM_DEFAULT.equals(browser)
-                    ? system : GboardSpacebarWebSearch.browserLabels(context).getOrDefault(browser, browser);
+            Map<String, String> installed = GboardSpacebarWebSearch.browserLabels(context);
             rows.add(new GboardPatchesSettingsContract.SelectorRow(
-                    browserTitle, null, current, true, () -> {
-                        Map<String, String> choices = new LinkedHashMap<>();
-                        choices.put(GboardSpacebarWebSearch.SYSTEM_DEFAULT, system);
-                        choices.putAll(GboardSpacebarWebSearch.browserLabels(context));
+                    browserTitle, null, installed.get(browser), !installed.isEmpty(), () -> {
+                        Map<String, String> choices = GboardSpacebarWebSearch.browserLabels(context);
+                        if (choices.isEmpty()) return;
                         GboardPatchesSettingsContract.showAppChoiceDialog(host, browserTitle,
                                 choices.values().toArray(new String[0]),
                                 choices.keySet().toArray(new String[0]), browser,
-                                GboardSpacebarWebSearch.SYSTEM_DEFAULT,
                                 value -> {
                                     GboardSpacebarGestureSettings.writeSearchBrowser(context, value);
                                     GboardPatchesSettingsContract.refresh(host);

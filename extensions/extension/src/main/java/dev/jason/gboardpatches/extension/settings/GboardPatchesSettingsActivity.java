@@ -664,7 +664,6 @@ public final class GboardPatchesSettingsActivity extends Activity
         icon.setScaleType(ImageView.ScaleType.FIT_CENTER);
         icon.setImageDrawable(GboardPatchesIcons.create(GboardPatchesIcons.GLOBE,
                 palette.textSecondary, getResources().getDisplayMetrics().density));
-        if (packageName == null) return icon;
 
         PackageManager pm = getPackageManager();
         try {

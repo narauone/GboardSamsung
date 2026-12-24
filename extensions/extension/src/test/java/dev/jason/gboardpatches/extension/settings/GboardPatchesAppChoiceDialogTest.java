@@ -37,9 +37,9 @@ public final class GboardPatchesAppChoiceDialogTest {
             pm.setApplicationIcon("test.first", first);
             pm.setApplicationIcon("test.second", second);
             GboardPatchesSettingsContract.showAppChoiceDialog(activity, "Browser",
-                    new String[] {"System default", "Browser", "Browser", "Removed"},
-                    new String[] {"default", "test.second", "test.first", "test.removed"},
-                    "test.second", "default", ignored -> { });
+                    new String[] {"Browser", "Browser", "Removed"},
+                    new String[] {"test.second", "test.first", "test.removed"},
+                    "test.second", ignored -> { });
             Shadows.shadowOf(Looper.getMainLooper()).idle();
             ExecutorService executor = ReflectionHelpers.getField(activity, "backgroundStateExecutor");
             executor.submit(() -> { }).get(5, TimeUnit.SECONDS);
@@ -48,14 +48,13 @@ public final class GboardPatchesAppChoiceDialogTest {
             Dialog dialog = ShadowDialog.getLatestDialog();
             List<ImageView> icons = new ArrayList<>();
             collectIcons(dialog.getWindow().getDecorView(), icons);
-            Assert.assertEquals(4, icons.size());
-            Assert.assertTrue(icons.get(0).getDrawable() instanceof GboardPatchesIcons.IconDrawable);
-            Assert.assertSame(second, icons.get(1).getDrawable());
-            Assert.assertSame(first, icons.get(2).getDrawable());
-            Assert.assertNotNull(icons.get(3).getDrawable());
-            Assert.assertTrue(((View) icons.get(1).getParent()).isSelected());
+            Assert.assertEquals(3, icons.size());
+            Assert.assertSame(second, icons.get(0).getDrawable());
+            Assert.assertSame(first, icons.get(1).getDrawable());
+            Assert.assertTrue(icons.get(2).getDrawable() instanceof GboardPatchesIcons.IconDrawable);
+            Assert.assertTrue(((View) icons.get(0).getParent()).isSelected());
             Assert.assertEquals(View.IMPORTANT_FOR_ACCESSIBILITY_NO,
-                    icons.get(1).getImportantForAccessibility());
+                    icons.get(0).getImportantForAccessibility());
             dialog.dismiss();
         }
     }

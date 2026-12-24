@@ -92,16 +92,22 @@ public final class GboardSpacebarWebSearchTest {
             public void showChoiceDialog(String title, String[] labels, String[] values,
                     String current, String custom, Runnable action,
                     GboardPatchesSettingsContract.StringValueConsumer consumer, String[] iconPackages) {
-                Assert.assertArrayEquals(new String[] {"System default", "Google"}, labels);
-                Assert.assertArrayEquals(new String[] {null, google}, iconPackages);
-                Assert.assertEquals(google, values[1]);
-                consumer.accept(values[1]);
+                Assert.assertArrayEquals(new String[] {"Google"}, labels);
+                Assert.assertArrayEquals(new String[] {google}, iconPackages);
+                Assert.assertArrayEquals(iconPackages, values);
+                Assert.assertEquals("", current);
+                consumer.accept(values[0]);
             }
         };
         GboardLanguageSettingsFeature feature = new GboardLanguageSettingsFeature(app);
         GboardPatchesSettingsContract.SelectorRow picker = (GboardPatchesSettingsContract.SelectorRow)
                 feature.buildScreen(host).getSections().get(1).getItems().get(1);
+        Assert.assertTrue(picker.isEnabled());
+        Assert.assertNull(picker.getCurrentValue());
         picker.getAction().run();
+        picker = (GboardPatchesSettingsContract.SelectorRow)
+                feature.buildScreen(host).getSections().get(1).getItems().get(1);
+        Assert.assertEquals("Google", picker.getCurrentValue());
         Assert.assertEquals(google, GboardSpacebarGestureSettings.readSearchBrowser(app));
         String text = "తెలుగు & C++ #1";
         search(text);
@@ -168,6 +174,28 @@ public final class GboardSpacebarWebSearchTest {
     }
 
     @Test
+    public void unsetAndLegacySystemDefaultNeverLaunchEvenWithOneBrowser() {
+        install("test.browser", null);
+        search("fresh install");
+        GboardSpacebarGestureSettings.writeSearchBrowser(app, "system_default");
+        Assert.assertEquals("", GboardSpacebarGestureSettings.readSearchBrowser(app));
+        search("upgraded install");
+        Assert.assertNull(Shadows.shadowOf(app).getNextStartedActivity());
+    }
+
+    @Test
+    public void noCompatibleAppsDisablesPickerAndHidesStaleSelection() {
+        GboardSpacebarGestureSettings.writeLongPressAction(app, GboardSpacebarGestureSettings.WEB_SEARCH);
+        GboardSpacebarGestureSettings.writeSearchBrowser(app, "test.removed");
+        GboardLanguageSettingsFeature feature = new GboardLanguageSettingsFeature(app);
+        GboardPatchesSettingsTestHost host = new GboardPatchesSettingsTestHost(app);
+        GboardPatchesSettingsContract.SelectorRow picker = (GboardPatchesSettingsContract.SelectorRow)
+                feature.buildScreen(host).getSections().get(1).getItems().get(1);
+        Assert.assertFalse(picker.isEnabled());
+        Assert.assertNull(picker.getCurrentValue());
+    }
+
+    @Test
     public void missingBrowserDoesNotFallBackToAnotherInstalledBrowser() {
         search("no browser");
         install("test.remaining", null);
@@ -194,15 +222,16 @@ public final class GboardSpacebarWebSearchTest {
     }
 
     @Test
-    public void internalEditorUsesReversedSelectionAndDefaultBrowser() {
-        install("test.default", null);
+    public void internalEditorUsesReversedSelectionAndChosenBrowser() {
+        install("test.chosen", null);
+        GboardSpacebarGestureSettings.writeSearchBrowser(app, "test.chosen");
         EditText internal = new EditText(app);
         internal.setText("one two three");
         internal.setSelection(7, 4);
         GboardSpacebarWebSearch.search(app, editor, null, internal);
         Intent launched = Shadows.shadowOf(app).getNextStartedActivity();
         Assert.assertNotNull(launched);
-        Assert.assertEquals("test.default", launched.getComponent().getPackageName());
+        Assert.assertEquals("test.chosen", launched.getComponent().getPackageName());
         Assert.assertEquals("two", launched.getData().getQueryParameter("q"));
     }
 }

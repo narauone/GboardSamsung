@@ -213,14 +213,9 @@ public final class GboardPatchesSettingsContract {
     }
 
     public static void showAppChoiceDialog(FeatureHost host, String title, String[] labels,
-            String[] packages, String currentValue, String systemDefault,
-            StringValueConsumer valueConsumer) {
-        String[] icons = packages.clone();
-        for (int i = 0; i < icons.length; i++) {
-            if (systemDefault.equals(icons[i])) icons[i] = null;
-        }
+            String[] packages, String currentValue, StringValueConsumer valueConsumer) {
         submit(host, adapter -> adapter.showChoiceDialog(title, labels, packages, currentValue,
-                null, null, valueConsumer, icons));
+                null, null, valueConsumer, packages));
     }
 
     public static void showMultiChoiceDialog(FeatureHost host, String title,
