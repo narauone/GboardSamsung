@@ -50,9 +50,9 @@ public final class GboardRestoreActionsTest {
                 GboardPatchesBackupManager.inspectRestore(context, backup, selected, mode), mode);
 
         var review = preview.buildScreen(host);
-        assertEquals(101, review.getRows().size());
-        assertTrue(review.getRows().stream().allMatch(
-                row -> row instanceof GboardPatchesSettingsContract.InfoRow));
+        assertEquals(101, review.getRows().stream().filter(
+                row -> row instanceof GboardPatchesSettingsContract.CheckRow item
+                        && item.expand == null && item.checked).count());
         var restore = review.getPrimaryAction();
         assertNotNull(restore);
         assertEquals("Restore selected modules", restore.getTitle());

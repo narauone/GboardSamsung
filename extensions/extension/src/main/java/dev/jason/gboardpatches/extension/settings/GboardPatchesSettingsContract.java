@@ -38,6 +38,8 @@ public final class GboardPatchesSettingsContract {
         default void onHidden(FeatureHost host) {
         }
 
+        default boolean supportsSearch() { return true; }
+
         default boolean updatesDuringKeyboardPreview() { return false; }
 
         default int getEntryIcon() {
@@ -49,6 +51,11 @@ public final class GboardPatchesSettingsContract {
         }
 
         Screen buildScreen(FeatureHost host);
+    }
+
+    /** A filter over this feature's working selection, never the global settings index. */
+    public interface LocalSearch extends Feature {
+        void setQuery(String query);
     }
 
     public interface Intent {
@@ -78,6 +85,15 @@ public final class GboardPatchesSettingsContract {
         }
 
         void refresh();
+
+        default void runDocumentTask(java.util.concurrent.Callable<Runnable> work, String error) {
+            try {
+                Runnable completion = work.call();
+                if (completion != null) completion.run();
+            } catch (Exception failure) {
+                showMessage(error);
+            }
+        }
 
         void openFeature(Feature feature);
 
@@ -1197,6 +1213,21 @@ public final class GboardPatchesSettingsContract {
 
         public Runnable getAction() {
             return action;
+        }
+    }
+
+    /** A checkbox with an optional independent expand/collapse action for its group. */
+    public static final class CheckRow extends CommandRow {
+        public final boolean checked;
+        public final boolean expanded;
+        public final Runnable expand;
+
+        public CheckRow(String title, String summary, boolean checked, Runnable toggle,
+                boolean expanded, Runnable expand) {
+            super(title, summary, true, toggle);
+            this.checked = checked;
+            this.expanded = expanded;
+            this.expand = expand;
         }
     }
 

@@ -24,6 +24,11 @@ final class GboardPatchesRestoreResultFeature
     }
 
     @Override
+    public boolean supportsSearch() {
+        return false;
+    }
+
+    @Override
     public String getEntryTitle() {
         return text(R.string.gboard_patches_backup_restore_result_title);
     }

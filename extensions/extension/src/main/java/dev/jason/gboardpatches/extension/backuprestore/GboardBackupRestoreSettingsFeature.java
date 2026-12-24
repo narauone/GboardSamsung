@@ -4,9 +4,7 @@ import android.content.Context;
 
 import java.util.ArrayList;
 import java.util.Collections;
-import java.util.LinkedHashSet;
 import java.util.List;
-import java.util.Set;
 
 import dev.jason.gboardpatches.extension.R;
 import dev.jason.gboardpatches.extension.backuprestore.flagstore.GboardFlagStoreSettingsFeature;
@@ -28,6 +26,11 @@ public final class GboardBackupRestoreSettingsFeature
         this.context = context;
         entryTitle = text(context, R.string.gboard_patches_backup_restore_title);
         entrySummary = text(context, R.string.gboard_patches_backup_restore_summary);
+    }
+
+    @Override
+    public boolean supportsSearch() {
+        return false;
     }
 
     @Override
@@ -71,7 +74,7 @@ public final class GboardBackupRestoreSettingsFeature
                 new ArrayList<GboardPatchesSettingsContract.Row>();
         patchesRows.add(new GboardPatchesSettingsContract.CommandRow(
                 text(context, R.string.gboard_patches_backup_export_title),
-                null,
+                text(context, R.string.gboard_patches_backup_private),
                 true,
                 () -> exportPatches(host)));
         patchesRows.add(new GboardPatchesSettingsContract.CommandRow(
@@ -110,63 +113,37 @@ public final class GboardBackupRestoreSettingsFeature
     }
 
     private static void exportPatches(GboardPatchesSettingsContract.FeatureHost host) {
-        try {
-            String json = GboardPatchesBackupManager.exportBackup(host.getContext());
-            GboardPatchesSettingsContract.createTextDocument(host,
-                    EXPORT_FILE_NAME, JSON_MIME_TYPE, json,
-                    () -> GboardPatchesSettingsContract.showMessage(host, text(
-                            host.getContext(), R.string.gboard_patches_backup_export_done)));
-        } catch (Throwable failure) {
-            GboardPatchesSettingsContract.showMessage(host,
-                    text(host.getContext(), R.string.gboard_patches_backup_export_failed));
-        }
+        Context ctx = host.getContext();
+        GboardPatchesSettingsContract.showChoiceDialog(host,
+                text(ctx, R.string.gboard_patches_backup_export_title),
+                new String[] {text(ctx, R.string.gboard_patches_backup_full),
+                        text(ctx, R.string.gboard_patches_backup_manual)},
+                new String[] {"full", "manual"}, "full", null, null,
+                choice -> host.submit(ui -> ui.runDocumentTask(() -> {
+                    String json = GboardPatchesBackupManager.exportBackup(ctx);
+                    if ("manual".equals(choice)) {
+                        var picker = new GboardBackupSelectionFeature(ctx, json);
+                        return () -> ui.openFeature(picker);
+                    }
+                    return () -> save(host, json);
+                }, text(ctx, R.string.gboard_patches_backup_export_failed))));
+    }
+
+    static void save(GboardPatchesSettingsContract.FeatureHost host, String json) {
+        GboardPatchesSettingsContract.createTextDocument(host,
+                EXPORT_FILE_NAME, JSON_MIME_TYPE, json,
+                () -> GboardPatchesSettingsContract.showMessage(host, text(
+                        host.getContext(), R.string.gboard_patches_backup_export_done)));
     }
 
     private static void importPatches(GboardPatchesSettingsContract.FeatureHost host) {
         GboardPatchesSettingsContract.openTextDocument(host,
                 new String[] {JSON_MIME_TYPE, "text/plain"},
-                json -> {
-                    try {
-                        showModuleSelection(host, json,
-                                GboardPatchesBackupManager.inspectBackup(json));
-                    } catch (Throwable failure) {
-                        GboardPatchesSettingsContract.showMessage(host, text(
-                                host.getContext(),
-                                R.string.gboard_patches_backup_restore_failed));
-                    }
-                });
-    }
-
-    private static void showModuleSelection(GboardPatchesSettingsContract.FeatureHost host,
-            String json, GboardPatchesBackupManager.BackupPlan plan) {
-        List<GboardPatchesBackupManager.ModulePlan> modules = plan.getModules();
-        String[] labels = new String[modules.size()];
-        String[] values = new String[modules.size()];
-        boolean[] selected = new boolean[modules.size()];
-        for (int index = 0; index < modules.size(); index++) {
-            GboardPatchesBackupManager.ModulePlan module = modules.get(index);
-            labels[index] = GboardPatchesBackupManager.localizedModuleName(
-                    host.getContext(), module.getModuleId(), module.getModuleName())
-                    + " (" + module.getKeys().size() + ")";
-            values[index] = module.getModuleId();
-            selected[index] = true;
-        }
-        GboardPatchesSettingsContract.showMultiChoiceDialog(host,
-                text(host.getContext(), R.string.gboard_patches_backup_restore_modules_title),
-                labels,
-                values,
-                selected,
-                text(host.getContext(), R.string.gboard_patches_backup_restore_modules_action),
-                chosen -> {
-                    Set<String> selectedModuleIds = new LinkedHashSet<>(chosen);
-                    showRestoreModeSelection(host, json, selectedModuleIds);
-                });
+                json -> showRestoreModeSelection(host, json));
     }
 
     private static void showRestoreModeSelection(
-            GboardPatchesSettingsContract.FeatureHost host,
-            String json,
-            Set<String> selectedModuleIds) {
+            GboardPatchesSettingsContract.FeatureHost host, String json) {
         Context ctx = host.getContext();
         String[] labels = new String[] {
                 text(ctx, R.string.gboard_patches_backup_mode_merge),
@@ -181,22 +158,13 @@ public final class GboardBackupRestoreSettingsFeature
                 "merge",
                 null,
                 null,
-                modeValue -> {
-                    try {
-                        GboardPatchesBackupManager.RestoreMode mode = "replace".equals(modeValue)
-                                ? GboardPatchesBackupManager.RestoreMode.REPLACE
-                                : GboardPatchesBackupManager.RestoreMode.MERGE;
-                        GboardPatchesBackupManager.RestorePreview preview =
-                                GboardPatchesBackupManager.inspectRestore(
-                                        ctx, json, selectedModuleIds, mode);
-                        GboardPatchesSettingsContract.openFeature(host,
-                                new GboardPatchesRestorePreviewFeature(
-                                        ctx, json, selectedModuleIds, preview, mode));
-                    } catch (Throwable failure) {
-                        GboardPatchesSettingsContract.showMessage(host, text(
-                                ctx, R.string.gboard_patches_backup_restore_failed));
-                    }
-                });
+                modeValue -> host.submit(ui -> ui.runDocumentTask(() -> {
+                    var mode = "replace".equals(modeValue)
+                            ? GboardPatchesBackupManager.RestoreMode.REPLACE
+                            : GboardPatchesBackupManager.RestoreMode.MERGE;
+                    var picker = GboardBackupSelectionFeature.restorePicker(ctx, json, mode);
+                    return () -> ui.openFeature(picker);
+                }, text(ctx, R.string.gboard_patches_backup_restore_failed))));
     }
 
     private static String text(Context context, int resourceId) {

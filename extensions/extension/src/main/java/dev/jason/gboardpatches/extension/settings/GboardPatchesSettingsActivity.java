@@ -194,6 +194,8 @@ public final class GboardPatchesSettingsActivity extends Activity
     private LinearLayout toolbarLeadingRow;
     private LinearLayout searchPill;
     private ImageView searchToggleButton;
+    private GboardPatchesSettingsContract.LocalSearch localSearch;
+    private boolean documentTaskRunning;
     private EditText searchField;
     private ImageView searchClearButton;
     private float searchMorphProgress;
@@ -401,6 +403,7 @@ public final class GboardPatchesSettingsActivity extends Activity
         if (feature == null) {
             return;
         }
+        closeLocalSearch();
         GboardNewSettingsHighlight.markFeatureViewed(this, feature);
         GboardPatchesSettingsOrchestrator.State<GboardPatchesSettingsContract.Feature> state =
                 settingsOrchestrator.snapshot();
@@ -2011,15 +2014,33 @@ public final class GboardPatchesSettingsActivity extends Activity
                 || pendingWrite == null) {
             return;
         }
-        try {
+        runDocumentTask(() -> {
             writeTextDocument(data.getData(), pendingWrite.text);
-            if (pendingWrite.completionAction != null) {
-                pendingWrite.completionAction.run();
+            return pendingWrite.completionAction;
+        }, DOCUMENT_WRITE_FAILED);
+    }
+
+    @Override
+    public void runDocumentTask(java.util.concurrent.Callable<Runnable> work, String error) {
+        if (documentTaskRunning || isFinishing() || isDestroyed()) return;
+        documentTaskRunning = true;
+        var owner = settingsOrchestrator.snapshot().getCurrent();
+        backgroundStateExecutor.execute(() -> {
+            Runnable completion;
+            try {
+                completion = work.call();
+            } catch (Exception failure) {
+                completion = () -> showMessage(error);
             }
-        } catch (Throwable throwable) {
-            Log.w(TAG, "Failed to write selected document", throwable);
-            Toast.makeText(this, DOCUMENT_WRITE_FAILED, Toast.LENGTH_SHORT).show();
-        }
+            Runnable action = completion;
+            runOnUiThread(() -> {
+                documentTaskRunning = false;
+                if (!isDestroyed() && !isFinishing() && action != null
+                        && settingsOrchestrator.snapshot().getCurrent() == owner) {
+                    action.run();
+                }
+            });
+        });
     }
 
     private void handleOpenTextDocumentResult(int resultCode, Intent data) {
@@ -2029,12 +2050,10 @@ public final class GboardPatchesSettingsActivity extends Activity
         if (resultCode != RESULT_OK || uri == null || reader == null) {
             return;
         }
-        try {
-            reader.accept(readTextDocument(uri));
-        } catch (Throwable throwable) {
-            Log.w(TAG, "Failed to read selected document", throwable);
-            Toast.makeText(this, DOCUMENT_READ_FAILED, Toast.LENGTH_SHORT).show();
-        }
+        runDocumentTask(() -> {
+            String content = readTextDocument(uri);
+            return () -> reader.accept(content);
+        }, DOCUMENT_READ_FAILED);
     }
 
     private void handleCreateBinaryDocumentResult(int resultCode, Intent data) {
@@ -2424,7 +2443,7 @@ public final class GboardPatchesSettingsActivity extends Activity
         searchToggleButton.setContentDescription(label);
         searchToggleButton.setTooltipText(label);
         searchToggleButton.setOnClickListener(view -> {
-            if (isSearching()) {
+            if (isSearching() || localSearch != null) {
                 hideSearchKeyboard();
                 navigateBack();
             } else {
@@ -2909,8 +2928,26 @@ public final class GboardPatchesSettingsActivity extends Activity
                 && settingsOrchestrator.snapshot().getCurrent() == searchFeature;
     }
 
-    /** Opens the search page from the toolbar toggle, with the keyboard up. */
+    private void closeLocalSearch() {
+        if (localSearch == null) return;
+        localSearch.setQuery("");
+        localSearch = null;
+        hideSearchKeyboard();
+        searchField.setText(searchFeature == null ? "" : searchFeature.getQuery());
+        setSearchOpen(false, true);
+    }
+
     private void openSearch() {
+        var current = settingsOrchestrator.snapshot().getCurrent();
+        if (current != null && !current.supportsSearch()) return;
+        if (current instanceof GboardPatchesSettingsContract.LocalSearch target) {
+            searchField.setText("");
+            localSearch = target;
+            setSearchOpen(true, true);
+            showSearchKeyboard();
+            refresh();
+            return;
+        }
         if (searchFeature == null) {
             searchFeature = new GboardSettingsSearchFeature(this);
         }
@@ -2942,6 +2979,13 @@ public final class GboardPatchesSettingsActivity extends Activity
     }
 
     private void onSearchQueryChanged(String query) {
+        if (localSearch != null) {
+            localSearch.setQuery(query);
+            searchClearButton.setVisibility(query.isEmpty() ? View.GONE : View.VISIBLE);
+            requestScrollPositionOnNextScreenApply(0);
+            refresh();
+            return;
+        }
         if (searchFeature == null || !isSearching() || query.equals(searchFeature.getQuery())) {
             return;
         }
@@ -3025,7 +3069,10 @@ public final class GboardPatchesSettingsActivity extends Activity
         if (searchField == null) {
             return;
         }
-        boolean searching = isSearching();
+        var current = settingsOrchestrator.snapshot().getCurrent();
+        searchToggleButton.setVisibility(current == null || current.supportsSearch()
+                ? View.VISIBLE : View.GONE);
+        boolean searching = isSearching() || localSearch != null;
         setSearchOpen(searching, true);
         searchClearButton.setVisibility(searching && searchField.length() > 0
                 ? View.VISIBLE
@@ -3423,6 +3470,11 @@ public final class GboardPatchesSettingsActivity extends Activity
     }
 
     private boolean navigateBack() {
+        if (localSearch != null) {
+            closeLocalSearch();
+            refresh();
+            return false;
+        }
         GboardPatchesSettingsOrchestrator.State<GboardPatchesSettingsContract.Feature> state =
                 settingsOrchestrator.snapshot();
         if (state.getCurrent() != null) {
@@ -3846,7 +3898,7 @@ public final class GboardPatchesSettingsActivity extends Activity
         toolbarTitleView.setText(screen.getToolbarTitle());
         applyToolbarActions(screen.getToolbarActions());
         boolean fullBleed = screen.isFullBleed();
-        headerCardView.setVisibility(fullBleed ? View.GONE : View.VISIBLE);
+        headerCardView.setVisibility(fullBleed || localSearch != null ? View.GONE : View.VISIBLE);
         contentColumn.setPadding(
                 fullBleed ? 0 : dp(16),
                 0,
@@ -4791,7 +4843,65 @@ public final class GboardPatchesSettingsActivity extends Activity
                 Collections.emptyList());
     }
 
+    private View createCheckRow(GboardPatchesSettingsContract.CheckRow item) {
+        LinearLayout row = buildBaseRow();
+        row.setPaddingRelative(dp(item.expand == null ? 20 : 6), dp(6), dp(16), dp(6));
+        row.setMinimumHeight(dp(60));
+        android.widget.CheckBox box = new android.widget.CheckBox(this);
+        box.setButtonTintList(ColorStateList.valueOf(
+                item.checked ? palette.accent : palette.textSecondary));
+        box.setChecked(item.checked);
+        box.setContentDescription(TextUtils.isEmpty(item.getSummary()) ? item.getTitle()
+                : item.getTitle() + ", " + item.getSummary());
+        box.setOnClickListener(view -> item.getAction().run());
+        row.addView(box, new LinearLayout.LayoutParams(dp(48), dp(48)));
+        LinearLayout label = buildRowTextColumn(false);
+        label.addView(buildRowTitle(item.getTitle()));
+        if (item.expand == null) {
+            label.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS);
+        }
+        if (!TextUtils.isEmpty(item.getSummary())) {
+            label.addView(buildRowSummary(item.getSummary(), false));
+        }
+        row.addView(label);
+        if (item.expand != null) {
+            ImageView arrow = buildChevronView();
+            arrow.setRotation(item.expanded ? 90f :
+                    getResources().getConfiguration().getLayoutDirection() == View.LAYOUT_DIRECTION_RTL
+                            ? 180f : 0f);
+            row.addView(arrow);
+            row.setOnClickListener(view -> item.expand.run());
+            row.setAccessibilityDelegate(new View.AccessibilityDelegate() {
+                @Override
+                public void onInitializeAccessibilityNodeInfo(View view,
+                        android.view.accessibility.AccessibilityNodeInfo info) {
+                    super.onInitializeAccessibilityNodeInfo(view, info);
+                    info.addAction(item.expanded
+                            ? android.view.accessibility.AccessibilityNodeInfo.ACTION_COLLAPSE
+                            : android.view.accessibility.AccessibilityNodeInfo.ACTION_EXPAND);
+                }
+
+                @Override
+                public boolean performAccessibilityAction(View view, int action, Bundle args) {
+                    if (action == (item.expanded
+                            ? android.view.accessibility.AccessibilityNodeInfo.ACTION_COLLAPSE
+                            : android.view.accessibility.AccessibilityNodeInfo.ACTION_EXPAND)) {
+                        return view.performClick();
+                    }
+                    return super.performAccessibilityAction(view, action, args);
+                }
+            });
+        } else {
+            row.setOnClickListener(view -> box.performClick());
+            row.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+        }
+        return row;
+    }
+
     private View createRowView(GboardPatchesSettingsContract.Row row) {
+        if (row instanceof GboardPatchesSettingsContract.CheckRow checkRow) {
+            return createCheckRow(checkRow);
+        }
         if (row instanceof GboardPatchesSettingsContract.CustomViewRow customViewRow) {
             return customViewRow.getViewFactory().create(this);
         }
@@ -5197,7 +5307,8 @@ public final class GboardPatchesSettingsActivity extends Activity
             }
             if (item instanceof GboardPatchesSettingsContract.SearchRow) {
                 applySearchFieldStyle(rowView);
-            } else {
+            } else if (!(settingsOrchestrator.snapshot().getCurrent()
+                    instanceof GboardPatchesSettingsContract.LocalSearch)) {
                 applyCascadeEntrance(rowView, index);
             }
             list.addView(rowView);

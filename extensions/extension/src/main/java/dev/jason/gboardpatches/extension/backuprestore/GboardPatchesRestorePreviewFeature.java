@@ -5,55 +5,24 @@ import android.content.Context;
 import org.json.JSONArray;
 import org.json.JSONObject;
 
-import java.util.ArrayList;
-import java.util.Arrays;
-import java.util.Collections;
 import java.util.HashMap;
-import java.util.HashSet;
 import java.util.Map;
-import java.util.LinkedHashSet;
-import java.util.List;
 import java.util.Locale;
 import java.util.Set;
 
 import dev.jason.gboardpatches.extension.R;
-import dev.jason.gboardpatches.extension.settings.GboardPatchesSettingsContract;
 import dev.jason.gboardpatches.extension.settings.GboardSettingsText;
 
-/** Immutable pre-restore difference review for the selected backup modules. */
+/** Difference review for the selected backup modules. */
 final class GboardPatchesRestorePreviewFeature
-        implements GboardPatchesSettingsContract.Feature {
+        extends GboardBackupSelectionFeature {
     private static final int MAX_VALUE_CHARS = 72;
-    private static final Set<String> TELEMETRY_NOISE_KEYS = new HashSet<>(Arrays.asList(
-            "app_start_counter",
-            "clipboard_paste_times",
-            "clipboard_pinned_item_daily_log",
-            "clipboard_unpinned_item_threshold_time",
-            "globe_key_tapped_after_prompt",
-            "has_user_swiped_writing_tools_suggestions",
-            "jarvis_writing_tools_used_count",
-            "latest_activation_time",
-            "pref_key_contacts_suggestion_notice_posted",
-            "pref_key_first_periodic_ping",
-            "pref_key_has_user_tapped_rate_us",
-            "pref_key_latest_ime_activation_time",
-            "pref_key_latest_unified_ime_activation_time",
-            "pref_language_models_observation_session",
-            "pref_new_settings_seen_ids",
-            "pref_new_settings_version_timestamps",
-            "pref_proofread_accept_kb_time",
-            "pref_proofread_click_kb_time",
-            "pref_proofread_trigger_kb_time",
-            "pressure_max",
-            "pressure_min",
-            "recent_backup",
-            "recent_restore",
-            "scribe_partial_commit_word_num",
-            "user_noticed_rounded_key"
-    ));
-
     private static final Map<String, Integer> KEY_TITLE_RES = new HashMap<>();
     static {
+        KEY_TITLE_RES.put("pref_liquid_glass_enabled", R.string.gboard_patches_liquid_glass_enabled_title);
+        KEY_TITLE_RES.put("pref_key_effects_master_enabled", R.string.gboard_patches_key_effects_enable_title);
+        KEY_TITLE_RES.put("pref_spacebar_search_browser", R.string.gboard_patches_spacebar_browser_title);
+        KEY_TITLE_RES.put("pref_spacebar_long_press_action", R.string.gboard_patches_spacebar_long_press_title);
         KEY_TITLE_RES.put("pref_editing_access_points_select_all_when_unselected", R.string.gboard_patches_long_press_quick_actions_select_all_title);
         KEY_TITLE_RES.put("pref_force_split_keyboard_enabled", R.string.gboard_patches_split_keyboard_toggle_title);
         KEY_TITLE_RES.put("pref_frosted_glass_enabled", R.string.gboard_patches_frosted_glass_enabled_title);
@@ -105,112 +74,23 @@ final class GboardPatchesRestorePreviewFeature
         KEY_TITLE_RES.put("previously_enabled_entries", R.string.gboard_backup_key_previous_layouts);
     }
 
-    private final Context context;
-    private final String json;
-    private final Set<String> selectedModuleIds;
-    private final GboardPatchesBackupManager.RestoreMode restoreMode;
-    private GboardPatchesBackupManager.RestorePreview preview;
-
     GboardPatchesRestorePreviewFeature(Context context, String json,
-            Set<String> selectedModuleIds,
-            GboardPatchesBackupManager.RestorePreview preview) {
-        this(context, json, selectedModuleIds, preview,
-                GboardPatchesBackupManager.RestoreMode.REPLACE);
+            Set<String> selectedModuleIds, GboardPatchesBackupManager.RestorePreview preview) {
+        this(context, json, selectedModuleIds, preview, GboardPatchesBackupManager.RestoreMode.REPLACE);
     }
 
     GboardPatchesRestorePreviewFeature(Context context, String json,
-            Set<String> selectedModuleIds,
-            GboardPatchesBackupManager.RestorePreview preview,
-            GboardPatchesBackupManager.RestoreMode restoreMode) {
-        this.context = context;
-        this.json = json;
-        this.selectedModuleIds = Collections.unmodifiableSet(
-                new LinkedHashSet<>(selectedModuleIds));
-        this.preview = preview;
-        this.restoreMode = restoreMode == null
-                ? GboardPatchesBackupManager.RestoreMode.MERGE
-                : restoreMode;
+            Set<String> selectedModuleIds, GboardPatchesBackupManager.RestorePreview preview,
+            GboardPatchesBackupManager.RestoreMode mode) {
+        super(context, json, mode, true);
+        addChanges(preview, selectedModuleIds, null);
     }
 
-    @Override
-    public String getEntryTitle() {
-        return text(R.string.gboard_patches_backup_restore_modules_action);
+    GboardPatchesRestorePreviewFeature(GboardBackupSelectionFeature picker) {
+        super(picker);
     }
 
-    @Override
-    public String getEntrySummary() {
-        return null;
-    }
-
-    @Override
-    public GboardPatchesSettingsContract.Screen buildScreen(
-            GboardPatchesSettingsContract.FeatureHost host) {
-        String modeName = restoreMode == GboardPatchesBackupManager.RestoreMode.MERGE
-                ? text(R.string.gboard_patches_backup_mode_merge)
-                : text(R.string.gboard_patches_backup_mode_replace);
-        List<GboardPatchesSettingsContract.StatusBlock> status = Collections.singletonList(
-                new GboardPatchesSettingsContract.StatusBlock(
-                        text(R.string.gboard_patches_backup_restore_preview_overall),
-                        text(R.string.gboard_patches_backup_restore_preview_summary,
-                                preview.getAddedCount(), preview.getChangedCount(),
-                                preview.getRemovedCount(), preview.getUnchangedCount()),
-                        GboardPatchesSettingsContract.StatusTone.INFO));
-        List<GboardPatchesSettingsContract.Section> sections = new ArrayList<>();
-        for (GboardPatchesBackupManager.ModuleChange module : preview.getModules()) {
-            List<GboardPatchesSettingsContract.Row> rows = new ArrayList<>();
-            int differenceCount = 0;
-            for (GboardPatchesBackupManager.KeyChange key : module.getKeys()) {
-                if (key.getStatus() == GboardPatchesBackupManager.ChangeStatus.UNCHANGED) {
-                    continue;
-                }
-                if (isTelemetryNoiseKey(key.getKey())) {
-                    continue;
-                }
-                differenceCount++;
-                rows.add(new GboardPatchesSettingsContract.InfoRow(
-                        formatKeyTitle(context, key.getKey()), changeSummary(key), true));
-            }
-            if (rows.isEmpty()) {
-                continue;
-            }
-            sections.add(new GboardPatchesSettingsContract.Section(
-                    GboardPatchesBackupManager.localizedModuleName(
-                            context, module.getModuleId(), module.getModuleName()),
-                    text(R.string.gboard_patches_backup_restore_preview_module_summary,
-                            differenceCount),
-                    GboardPatchesSettingsContract.SectionStyle.DEFAULT,
-                    rows));
-        }
-        if (sections.isEmpty()) {
-            sections.add(new GboardPatchesSettingsContract.Section(
-                    text(R.string.gboard_patches_backup_restore_preview_no_changes),
-                    null,
-                    GboardPatchesSettingsContract.SectionStyle.DEFAULT,
-                    Collections.singletonList(new GboardPatchesSettingsContract.InfoRow(
-                            text(R.string.gboard_patches_backup_restore_preview_no_changes),
-                            null,
-                            false))));
-        }
-        return new GboardPatchesSettingsContract.Screen(
-                getEntryTitle(), "Gboard", getEntryTitle(), null,
-                status, sections,
-                GboardPatchesSettingsContract.RefreshPolicy.none(),
-                GboardPatchesSettingsContract.PanelStyle.FLAT,
-                GboardBackupActionCardFactory.primaryAction(
-                        text(R.string.gboard_patches_backup_restore_preview_action),
-                        modeName, preview.getDifferenceCount() > 0, () -> restore(host)));
-    }
-
-    private static boolean isTelemetryNoiseKey(String key) {
-        if (key == null || key.isEmpty()) {
-            return false;
-        }
-        return TELEMETRY_NOISE_KEYS.contains(key)
-                || key.startsWith("enable_reason_")
-                || key.endsWith("_migrated");
-    }
-
-    private static String formatKeyTitle(Context context, String rawKey) {
+    static String formatKeyTitle(Context context, String rawKey) {
         if (rawKey != null && context != null) {
             Integer resId = KEY_TITLE_RES.get(rawKey);
             if (resId != null) {
@@ -246,24 +126,27 @@ final class GboardPatchesRestorePreviewFeature
         return Character.toUpperCase(spaced.charAt(0)) + spaced.substring(1);
     }
 
-    private String changeSummary(GboardPatchesBackupManager.KeyChange key) {
+    static String changeSummary(Context context, GboardPatchesBackupManager.KeyChange key) {
         String rawKey = key.getKey();
         String current = key.getCurrentValue() == null
-                ? text(R.string.gboard_patches_backup_restore_preview_absent)
+                ? GboardSettingsText.get(context, R.string.gboard_patches_backup_restore_preview_absent)
                 : formatValueDisplay(rawKey, key.getCurrentValue());
         String backup = key.getBackupValue() == null
-                ? text(R.string.gboard_patches_backup_restore_preview_absent)
+                ? GboardSettingsText.get(context, R.string.gboard_patches_backup_restore_preview_absent)
                 : formatValueDisplay(rawKey, key.getBackupValue());
         return switch (key.getStatus()) {
-            case ADDED -> changeStatus(key.getStatus()) + " · " + backup;
-            case REMOVED -> changeStatus(key.getStatus()) + " · " + current;
-            case CHANGED, UNCHANGED -> {
+            case ADDED -> changeStatus(context, key.getStatus()) + " · " + backup;
+            case REMOVED -> changeStatus(context, key.getStatus()) + " · " + current;
+            case UNCHANGED -> changeStatus(context, key.getStatus());
+            case CHANGED -> {
                 if (current.length() <= 24 && backup.length() <= 24) {
-                    yield changeStatus(key.getStatus()) + " · " + current + " → " + backup;
+                    yield changeStatus(context, key.getStatus()) + " · " + current + " → " + backup;
                 }
-                yield changeStatus(key.getStatus())
-                        + "\n" + text(R.string.gboard_patches_backup_restore_preview_current, current)
-                        + "\n" + text(R.string.gboard_patches_backup_restore_preview_backup, backup);
+                yield changeStatus(context, key.getStatus())
+                        + "\n" + GboardSettingsText.format(context,
+                                R.string.gboard_patches_backup_restore_preview_current, current)
+                        + "\n" + GboardSettingsText.format(context,
+                                R.string.gboard_patches_backup_restore_preview_backup, backup);
             }
         };
     }
@@ -338,36 +221,13 @@ final class GboardPatchesRestorePreviewFeature
         return value.substring(0, Math.max(1, maxLen - 1)).trim() + "…";
     }
 
-    private String changeStatus(GboardPatchesBackupManager.ChangeStatus status) {
+    private static String changeStatus(Context context, GboardPatchesBackupManager.ChangeStatus status) {
         return switch (status) {
-            case ADDED -> text(R.string.gboard_patches_backup_restore_preview_added);
-            case CHANGED -> text(R.string.gboard_patches_backup_restore_preview_changed);
-            case REMOVED -> text(R.string.gboard_patches_backup_restore_preview_removed);
-            case UNCHANGED -> text(R.string.gboard_patches_backup_restore_preview_unchanged);
+            case ADDED -> GboardSettingsText.get(context, R.string.gboard_patches_backup_restore_preview_added);
+            case CHANGED -> GboardSettingsText.get(context, R.string.gboard_patches_backup_restore_preview_changed);
+            case REMOVED -> GboardSettingsText.get(context, R.string.gboard_patches_backup_restore_preview_removed);
+            case UNCHANGED -> GboardSettingsText.get(context, R.string.gboard_patches_backup_restore_preview_unchanged);
         };
     }
 
-    private void restore(GboardPatchesSettingsContract.FeatureHost host) {
-        try {
-            GboardPatchesBackupManager.RestoreResult result =
-                    GboardPatchesBackupManager.restoreBackup(
-                            host.getContext(), json, selectedModuleIds, restoreMode);
-            try {
-                preview = GboardPatchesBackupManager.inspectRestore(
-                        host.getContext(), json, selectedModuleIds, restoreMode);
-            } catch (Throwable ignored) {
-                // The restore result remains authoritative if refreshing the preview fails.
-            }
-            GboardPatchesSettingsContract.openFeature(host,
-                    new GboardPatchesRestoreResultFeature(host.getContext(), result));
-        } catch (Throwable failure) {
-            GboardPatchesSettingsContract.showMessage(host,
-                    text(R.string.gboard_patches_backup_restore_failed));
-        }
-    }
-
-    private String text(int resourceId, Object... args) {
-        String value = GboardSettingsText.get(context, resourceId);
-        return args.length == 0 ? value : String.format(value, args);
-    }
 }
