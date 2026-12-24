@@ -12,11 +12,13 @@ import android.graphics.Paint;
 import android.graphics.PixelFormat;
 import android.graphics.drawable.Drawable;
 import android.graphics.drawable.GradientDrawable;
+import android.graphics.drawable.InsetDrawable;
 import android.graphics.drawable.RippleDrawable;
 import android.os.Build;
 import android.os.Bundle;
 import android.text.InputType;
 import android.view.Gravity;
+import android.view.View;
 import android.view.ViewGroup;
 import android.view.Window;
 import android.view.WindowManager;
@@ -75,6 +77,20 @@ public final class GboardKeyboardPreviewController {
             launcher = buildLauncher();
             root.addView(launcher, launcherLayoutParams(0, 0));
         });
+    }
+
+    public void setInline(boolean inline) {
+        if (launcher != null) launcher.setVisibility(inline ? View.GONE : View.VISIBLE);
+    }
+
+    /** Keep a full touch target around the smaller 40dp surface. */
+    public ImageButton createInlineLauncher() {
+        ImageButton button = buildLauncher();
+        button.setElevation(0f);
+        button.setBackground(new InsetDrawable(buildLauncherBackground(), dp(4)));
+        button.setPadding(dp(13), dp(13), dp(13), dp(13));
+        button.setLayoutParams(new LinearLayout.LayoutParams(dp(48), dp(48)));
+        return button;
     }
 
     public void updateSafeAreaInsets(int rightInset, int bottomInset) {

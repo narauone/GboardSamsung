@@ -214,6 +214,8 @@ public final class GboardPatchesSettingsActivity extends Activity
     private ScrollView contentScrollView;
     private LinearLayout contentColumn;
     private LinearLayout screenActionContainer;
+    private int floatingContentPadding;
+    private int actionOffset = Integer.MIN_VALUE;
     private GboardKeyboardPreviewController keyboardPreviewController;
     private List<GboardPatchesSettingsContract.Feature> features;
     private final GboardPatchesSettingsOrchestrator<GboardPatchesSettingsContract.Feature,
@@ -2315,8 +2317,14 @@ public final class GboardPatchesSettingsActivity extends Activity
 
         contentScrollView.addView(contentColumn);
         contentScrollView.setOnScrollChangeListener(
-                (view, scrollX, scrollY, oldScrollX, oldScrollY) ->
-                        updateToolbarChrome(scrollY > dp(TOOLBAR_SCROLLED_THRESHOLD_DP)));
+                (view, scrollX, scrollY, oldScrollX, oldScrollY) -> {
+                    updateToolbarChrome(scrollY > dp(TOOLBAR_SCROLLED_THRESHOLD_DP));
+                    positionScreenAction(true);
+                });
+        panelContainer.addOnLayoutChangeListener((v, l, t, r, b, ol, ot, or, ob) ->
+                positionScreenAction(false));
+        contentScrollView.addOnLayoutChangeListener((v, l, t, r, b, ol, ot, or, ob) ->
+                positionScreenAction(false));
         shell.addView(contentScrollView);
 
         screenActionContainer = new LinearLayout(this);
@@ -3501,7 +3509,9 @@ public final class GboardPatchesSettingsActivity extends Activity
                     int bottomPadding = keyboardPreviewController == null
                             ? bottomInset
                             : keyboardPreviewController.contentBottomPadding(bottomInset);
-                    contentScrollView.setPadding(0, 0, 0, bottomPadding);
+                    floatingContentPadding = bottomPadding;
+                    contentScrollView.setPadding(0, 0, 0, screenActionContainer != null
+                            && screenActionContainer.getVisibility() == View.VISIBLE ? 0 : bottomPadding);
                 }
                 if (screenActionContainer != null) {
                     screenActionContainer.setPadding(
@@ -3813,6 +3823,14 @@ public final class GboardPatchesSettingsActivity extends Activity
 
     private void applyScreen(GboardPatchesSettingsContract.Screen screen) {
         syncSearchChrome();
+        boolean hasAction = !isSearching() && screen.getPrimaryAction() != null;
+        keyboardPreviewController.setInline(hasAction);
+        contentScrollView.setPadding(0, 0, 0, hasAction ? 0 : floatingContentPadding);
+        if (!hasAction) {
+            screenActionContainer.animate().cancel();
+            screenActionContainer.setTranslationY(0);
+            actionOffset = Integer.MIN_VALUE;
+        }
         if (isSearching()) {
             toolbarTitleView.setText(screen.getToolbarTitle());
             applyToolbarActions(screen.getToolbarActions());
@@ -3833,7 +3851,7 @@ public final class GboardPatchesSettingsActivity extends Activity
                 fullBleed ? 0 : dp(16),
                 0,
                 fullBleed ? 0 : dp(16),
-                fullBleed ? 0 : dp(96));
+                fullBleed || hasAction ? 0 : dp(96));
         applyLargeTitleText(headerTitleView,
                 TextUtils.isEmpty(screen.getHeaderTitle())
                         ? screen.getToolbarTitle()
@@ -3884,17 +3902,34 @@ public final class GboardPatchesSettingsActivity extends Activity
         if (primaryAction == null) {
             screenActionContainer.setVisibility(View.GONE);
         } else {
-            View primaryActionView = createSectionView(
-                    new GboardPatchesSettingsContract.Section(
-                            null, Collections.singletonList(primaryAction)));
-            if (primaryActionView.getLayoutParams() instanceof ViewGroup.MarginLayoutParams margins) {
-                margins.topMargin = 0;
-            }
-            screenActionContainer.addView(primaryActionView);
+            LinearLayout card = (LinearLayout) createRowView(primaryAction);
+            card.setPaddingRelative(dp(16), dp(10), dp(10), dp(10));
+            card.addView(keyboardPreviewController.createInlineLauncher());
+            screenActionContainer.addView(card);
             screenActionContainer.setVisibility(View.VISIBLE);
+            screenActionContainer.post(() -> positionScreenAction(false));
         }
         toolbarTitleForced = fullBleed;
         finishScreenApply();
+    }
+
+    // Translate the footer without changing scroll range or reparenting the focused view.
+    private void positionScreenAction(boolean animate) {
+        if (screenActionContainer == null || screenActionContainer.getVisibility() != View.VISIBLE
+                || contentScrollView.getHeight() == 0) return;
+        int remaining = panelContainer.getBottom() - contentScrollView.getScrollY()
+                - contentScrollView.getHeight();
+        int target = remaining > 0 ? dp(8) : Math.min(0,
+                panelContainer.getBottom() - contentScrollView.getHeight());
+        if (actionOffset == target) return;
+        actionOffset = target;
+        screenActionContainer.animate().cancel();
+        if (animate && ValueAnimator.areAnimatorsEnabled()) {
+            screenActionContainer.animate().translationY(target).setDuration(220)
+                    .setInterpolator(new DecelerateInterpolator()).start();
+        } else {
+            screenActionContainer.setTranslationY(target);
+        }
     }
 
     private void finishScreenApply() {
