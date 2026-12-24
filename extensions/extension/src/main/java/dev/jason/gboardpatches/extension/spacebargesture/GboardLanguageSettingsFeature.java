@@ -191,9 +191,10 @@ public final class GboardLanguageSettingsFeature
                         Map<String, String> choices = new LinkedHashMap<>();
                         choices.put(GboardSpacebarWebSearch.SYSTEM_DEFAULT, system);
                         choices.putAll(GboardSpacebarWebSearch.browserLabels(context));
-                        GboardPatchesSettingsContract.showChoiceDialog(host, browserTitle,
+                        GboardPatchesSettingsContract.showAppChoiceDialog(host, browserTitle,
                                 choices.values().toArray(new String[0]),
-                                choices.keySet().toArray(new String[0]), browser, "", () -> { },
+                                choices.keySet().toArray(new String[0]), browser,
+                                GboardSpacebarWebSearch.SYSTEM_DEFAULT,
                                 value -> {
                                     GboardSpacebarGestureSettings.writeSearchBrowser(context, value);
                                     GboardPatchesSettingsContract.refresh(host);

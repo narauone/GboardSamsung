@@ -542,7 +542,8 @@ public final class GboardPatchesSettingsActivity extends Activity
     @Override
     public void showChoiceDialog(String title, String[] labels, String[] values,
             String currentValue, String customValue, Runnable customAction,
-            GboardPatchesSettingsContract.StringValueConsumer valueConsumer) {
+            GboardPatchesSettingsContract.StringValueConsumer valueConsumer,
+            String[] iconPackages) {
         int checkedIndex = resolveCheckedIndex(values, currentValue);
         final Runnable[] pendingSelectionAction = new Runnable[1];
         Dialog dialog = buildBottomSheetDialog();
@@ -592,8 +593,15 @@ public final class GboardPatchesSettingsActivity extends Activity
             }
             LinearLayout.LayoutParams radioParams =
                     new LinearLayout.LayoutParams(dp(20), dp(20));
-            radioParams.rightMargin = dp(16);
+            if (iconPackages == null) radioParams.rightMargin = dp(16);
+            else radioParams.setMarginEnd(dp(16));
             optionRow.addView(radioFrame, radioParams);
+
+            if (iconPackages != null && index < iconPackages.length) {
+                LinearLayout.LayoutParams iconParams = new LinearLayout.LayoutParams(dp(28), dp(28));
+                iconParams.setMarginEnd(dp(12));
+                optionRow.addView(buildAppChoiceIcon(iconPackages[index]), iconParams);
+            }
 
             TextView labelView = new TextView(this);
             labelView.setText(labels[index]);
@@ -640,6 +648,42 @@ public final class GboardPatchesSettingsActivity extends Activity
         } catch (Throwable throwable) {
             Log.w(TAG, "Failed to show choice dialog", throwable);
         }
+    }
+
+    @Override
+    public void showChoiceDialog(String title, String[] labels, String[] values,
+            String currentValue, String customValue, Runnable customAction,
+            GboardPatchesSettingsContract.StringValueConsumer valueConsumer) {
+        showChoiceDialog(title, labels, values, currentValue, customValue, customAction,
+                valueConsumer, null);
+    }
+
+    private ImageView buildAppChoiceIcon(String packageName) {
+        ImageView icon = new ImageView(this);
+        icon.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+        icon.setScaleType(ImageView.ScaleType.FIT_CENTER);
+        icon.setImageDrawable(GboardPatchesIcons.create(GboardPatchesIcons.GLOBE,
+                palette.textSecondary, getResources().getDisplayMetrics().density));
+        if (packageName == null) return icon;
+
+        PackageManager pm = getPackageManager();
+        try {
+            backgroundStateExecutor.execute(() -> {
+                try {
+                    Drawable drawable = pm.getApplicationIcon(packageName);
+                    if (drawable != null) {
+                        screenRefreshHandler.post(() -> {
+                            if (!isDestroyed() && !isFinishing()) icon.setImageDrawable(drawable);
+                        });
+                    }
+                } catch (PackageManager.NameNotFoundException | RuntimeException ignored) {
+                    // Keep the globe if the app disappeared or its resources are unavailable.
+                }
+            });
+        } catch (RejectedExecutionException ignored) {
+            // The settings activity is closing.
+        }
+        return icon;
     }
 
     private Dialog buildBottomSheetDialog() {

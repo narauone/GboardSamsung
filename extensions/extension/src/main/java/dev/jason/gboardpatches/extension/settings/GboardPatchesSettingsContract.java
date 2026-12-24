@@ -101,6 +101,13 @@ public final class GboardPatchesSettingsContract {
                 String currentValue, String customValue, Runnable customAction,
                 StringValueConsumer valueConsumer);
 
+        default void showChoiceDialog(String title, String[] labels, String[] values,
+                String currentValue, String customValue, Runnable customAction,
+                StringValueConsumer valueConsumer, String[] iconPackages) {
+            showChoiceDialog(title, labels, values, currentValue, customValue, customAction,
+                    valueConsumer);
+        }
+
         default void showMultiChoiceDialog(String title, String[] labels, String[] values,
                 boolean[] initiallySelected,
                 String positiveLabel, StringListConsumer valueConsumer) {
@@ -203,6 +210,17 @@ public final class GboardPatchesSettingsContract {
             StringValueConsumer valueConsumer) {
         submit(host, adapter -> adapter.showChoiceDialog(title, labels, values, currentValue,
                 customValue, customAction, valueConsumer));
+    }
+
+    public static void showAppChoiceDialog(FeatureHost host, String title, String[] labels,
+            String[] packages, String currentValue, String systemDefault,
+            StringValueConsumer valueConsumer) {
+        String[] icons = packages.clone();
+        for (int i = 0; i < icons.length; i++) {
+            if (systemDefault.equals(icons[i])) icons[i] = null;
+        }
+        submit(host, adapter -> adapter.showChoiceDialog(title, labels, packages, currentValue,
+                null, null, valueConsumer, icons));
     }
 
     public static void showMultiChoiceDialog(FeatureHost host, String title,

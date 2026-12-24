@@ -91,8 +91,9 @@ public final class GboardSpacebarWebSearchTest {
             @Override
             public void showChoiceDialog(String title, String[] labels, String[] values,
                     String current, String custom, Runnable action,
-                    GboardPatchesSettingsContract.StringValueConsumer consumer) {
+                    GboardPatchesSettingsContract.StringValueConsumer consumer, String[] iconPackages) {
                 Assert.assertArrayEquals(new String[] {"System default", "Google"}, labels);
+                Assert.assertArrayEquals(new String[] {null, google}, iconPackages);
                 Assert.assertEquals(google, values[1]);
                 consumer.accept(values[1]);
             }
