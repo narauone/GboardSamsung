@@ -1,5 +1,6 @@
 package dev.jason.gboardpatches.extension.settings;
 
+import android.app.AlertDialog;
 import android.app.Dialog;
 import android.graphics.Color;
 import android.graphics.drawable.ColorDrawable;
@@ -62,7 +63,7 @@ public final class GboardPatchesAppChoiceDialogTest {
     }
 
     @Test
-    public void trashMovesLastRowIntoRestoreSectionWithoutSelectingOrClosing() {
+    public void longPressRequiresConfirmationAndKeepsHiddenAppsRestorable() {
         try (var controller = Robolectric.buildActivity(GboardPatchesSettingsActivity.class).setup()) {
             List<String> removed = new ArrayList<>();
             List<String> selected = new ArrayList<>();
@@ -74,9 +75,23 @@ public final class GboardPatchesAppChoiceDialogTest {
             collectIcons(dialog.getWindow().getDecorView(), icons);
             ViewGroup row = (ViewGroup) icons.get(0).getParent();
             ViewGroup options = (ViewGroup) row.getParent();
-            ImageButton delete = (ImageButton) row.getChildAt(row.getChildCount() - 1);
-            Assert.assertEquals("Hide First from this list", delete.getContentDescription());
-            delete.performClick();
+            Assert.assertFalse(row.getChildAt(row.getChildCount() - 1) instanceof ImageButton);
+            Assert.assertTrue(row.performLongClick());
+            AlertDialog confirm = (AlertDialog) ShadowDialog.getLatestDialog();
+            Assert.assertNotNull(confirm.getButton(AlertDialog.BUTTON_POSITIVE)
+                    .getCompoundDrawablesRelative()[0]);
+            confirm.getButton(AlertDialog.BUTTON_NEGATIVE).performClick();
+            Shadows.shadowOf(Looper.getMainLooper()).idle();
+            Assert.assertTrue(removed.isEmpty());
+            Assert.assertTrue(selected.isEmpty());
+            Assert.assertTrue(row.isSelected());
+
+            Assert.assertTrue(row.performLongClick());
+            confirm = (AlertDialog) ShadowDialog.getLatestDialog();
+            Assert.assertEquals("Hide", confirm.getButton(AlertDialog.BUTTON_POSITIVE).getText());
+            confirm.getButton(AlertDialog.BUTTON_POSITIVE).performClick();
+            Shadows.shadowOf(Looper.getMainLooper()).idle();
+            Assert.assertFalse(row.isLongClickable());
             Assert.assertEquals(Collections.singletonList("one"), removed);
             Assert.assertTrue(selected.isEmpty());
             Assert.assertTrue(dialog.isShowing());

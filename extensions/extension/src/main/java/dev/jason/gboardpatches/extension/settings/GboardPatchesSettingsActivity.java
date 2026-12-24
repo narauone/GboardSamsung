@@ -572,7 +572,7 @@ public final class GboardPatchesSettingsActivity extends Activity
             optionRow.setOrientation(LinearLayout.HORIZONTAL);
             optionRow.setGravity(Gravity.CENTER_VERTICAL);
             if (hidden == null) optionRow.setPadding(dp(24), dp(14), dp(24), dp(14));
-            else optionRow.setPaddingRelative(dp(24), dp(4), dp(12), dp(4));
+            else optionRow.setPaddingRelative(dp(24), dp(8), dp(24), dp(8));
             optionRow.setMinimumHeight(dp(56));
             optionRow.setClickable(true);
             optionRow.setFocusable(true);
@@ -633,16 +633,16 @@ public final class GboardPatchesSettingsActivity extends Activity
                     hidden.add(optionRow, radioFrame);
                     continue;
                 }
-                ImageButton remove = buildIconButton(GboardPatchesIcons.DELETE, palette.textSecondary,
-                        GboardSettingsText.format(this, R.string.gboard_patches_spacebar_browser_hide,
-                                labels[index]));
-                remove.setOnClickListener(view -> {
-                    if (!hidePackage.test(selectedValue)) return;
-                    optionsLayout.removeView(optionRow);
-                    optionRow.removeView(remove);
-                    hidden.add(optionRow, radioFrame);
+                optionRow.setOnLongClickListener(view -> {
+                    confirmHideApp(selectedValue, labelView.getText().toString(), () -> {
+                        if (!hidePackage.test(selectedValue)) return;
+                        optionsLayout.removeView(optionRow);
+                        optionRow.setOnLongClickListener(null);
+                        optionRow.setLongClickable(false);
+                        hidden.add(optionRow, radioFrame);
+                    });
+                    return true;
                 });
-                optionRow.addView(remove, new LinearLayout.LayoutParams(dp(48), dp(48)));
             }
             optionsLayout.addView(optionRow, new LinearLayout.LayoutParams(
                     ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
@@ -679,6 +679,32 @@ public final class GboardPatchesSettingsActivity extends Activity
             GboardPatchesSettingsContract.StringValueConsumer valueConsumer) {
         showChoiceDialog(title, labels, values, currentValue, customValue, customAction,
                 valueConsumer, null, null);
+    }
+
+    private void confirmHideApp(String packageName, String label, Runnable hide) {
+        LinearLayout header = new LinearLayout(this);
+        header.setPadding(dp(24), dp(24), dp(24), 0);
+        header.setGravity(Gravity.CENTER_VERTICAL);
+        LinearLayout.LayoutParams icon = new LinearLayout.LayoutParams(dp(36), dp(36));
+        icon.setMarginEnd(dp(16));
+        header.addView(buildAppChoiceIcon(packageName), icon);
+        header.addView(buildRowTitle(label));
+        AlertDialog dialog = new AlertDialog.Builder(this)
+                .setCustomTitle(header)
+                .setMessage(GboardSettingsText.format(this,
+                        R.string.gboard_patches_spacebar_browser_hide, label))
+                .setNegativeButton(text(R.string.gboard_patches_dialog_cancel), null)
+                .setPositiveButton(text(R.string.gboard_patches_browser_hide_action),
+                        (ignored, which) -> runSafely("hide search app", hide))
+                .create();
+        dialog.setOnDismissListener(ignored -> onManagedDialogDismissed());
+        dialog.show();
+        onManagedDialogShown();
+        tintDialogButtons(dialog);
+        TextView action = dialog.getButton(AlertDialog.BUTTON_POSITIVE);
+        action.setCompoundDrawablePadding(dp(6));
+        action.setCompoundDrawablesRelativeWithIntrinsicBounds(
+                createIcon(GboardPatchesIcons.DELETE, palette.accent), null, null, null);
     }
 
     private final class HiddenAppRows {
