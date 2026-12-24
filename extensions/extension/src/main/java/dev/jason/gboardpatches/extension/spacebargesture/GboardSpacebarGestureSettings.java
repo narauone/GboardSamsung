@@ -41,6 +41,7 @@ public final class GboardSpacebarGestureSettings {
     private static final String PREF_HIDDEN_BROWSERS = "pref_spacebar_hidden_browsers";
     static final String CURSOR_CONTROL = "cursor_control";
     static final String WEB_SEARCH = "web_search";
+    static final String SEARCH_AND_CURSOR = "web_search_and_cursor";
 
     private static final long CACHE_TTL_MS = 1000L;
 
@@ -62,13 +63,22 @@ public final class GboardSpacebarGestureSettings {
 
     static String readLongPressAction(Context context) {
         return GboardPatchesSettings.readRuntimeSetting(context,
-                prefs -> WEB_SEARCH.equals(prefs.getString(PREF_LONG_PRESS_ACTION, CURSOR_CONTROL))
-                        ? WEB_SEARCH : CURSOR_CONTROL, CURSOR_CONTROL);
+                prefs -> normalizeAction(prefs.getString(PREF_LONG_PRESS_ACTION, CURSOR_CONTROL)),
+                CURSOR_CONTROL);
     }
 
     static boolean writeLongPressAction(Context context, String action) {
-        return writeString(context, PREF_LONG_PRESS_ACTION,
-                WEB_SEARCH.equals(action) ? WEB_SEARCH : CURSOR_CONTROL);
+        return writeString(context, PREF_LONG_PRESS_ACTION, normalizeAction(action));
+    }
+
+    private static String normalizeAction(String action) {
+        return WEB_SEARCH.equals(action) || SEARCH_AND_CURSOR.equals(action)
+                ? action : CURSOR_CONTROL;
+    }
+
+    static boolean useSearchGesture(String action, String selectedText) {
+        return WEB_SEARCH.equals(action)
+                || (SEARCH_AND_CURSOR.equals(action) && selectedText != null);
     }
 
     static String readSearchBrowser(Context context) {

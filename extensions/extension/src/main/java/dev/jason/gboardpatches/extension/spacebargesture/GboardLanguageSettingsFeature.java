@@ -163,26 +163,30 @@ public final class GboardLanguageSettingsFeature
     private GboardPatchesSettingsContract.Section longPressSection(
             GboardPatchesSettingsContract.FeatureHost host, Context context) {
         String action = GboardSpacebarGestureSettings.readLongPressAction(context);
+        boolean combined = GboardSpacebarGestureSettings.SEARCH_AND_CURSOR.equals(action);
         boolean search = GboardSpacebarGestureSettings.WEB_SEARCH.equals(action);
         String actionTitle = text(context, R.string.gboard_patches_spacebar_long_press_title);
         String cursorLabel = text(context, R.string.gboard_patches_spacebar_cursor_control);
         String searchLabel = text(context, R.string.gboard_patches_floating_web_search_tile_label);
         List<GboardPatchesSettingsContract.Row> rows = new ArrayList<>();
+        String combinedLabel = searchLabel + " + " + cursorLabel;
         rows.add(new GboardPatchesSettingsContract.SelectorRow(
-                actionTitle, text(context, R.string.gboard_patches_spacebar_long_press_summary),
-                search ? searchLabel : cursorLabel, true,
+                actionTitle, text(context, combined ? R.string.gboard_patches_spacebar_combined_summary
+                        : R.string.gboard_patches_spacebar_long_press_summary),
+                combined ? combinedLabel : search ? searchLabel : cursorLabel, true,
                 () -> GboardPatchesSettingsContract.showChoiceDialog(host, actionTitle,
-                        new String[] {cursorLabel, searchLabel},
+                        new String[] {cursorLabel, searchLabel, combinedLabel},
                         new String[] {GboardSpacebarGestureSettings.CURSOR_CONTROL,
-                                GboardSpacebarGestureSettings.WEB_SEARCH},
+                                GboardSpacebarGestureSettings.WEB_SEARCH,
+                                GboardSpacebarGestureSettings.SEARCH_AND_CURSOR},
                         action, "", () -> { }, value -> {
                             GboardSpacebarGestureSettings.writeLongPressAction(context, value);
                             GboardPatchesSettingsContract.refresh(host);
                         })));
-        if (search) {
+        if (search || combined) {
             String browserTitle = text(context, R.string.gboard_patches_spacebar_browser_title);
-            String browser = GboardSpacebarGestureSettings.readSearchBrowser(context);
             Map<String, String> installed = GboardSpacebarWebSearch.browserLabels(context);
+            String browser = GboardSpacebarWebSearch.preferredBrowser(context, installed.keySet());
             rows.add(new GboardPatchesSettingsContract.SelectorRow(
                     browserTitle, null, installed.get(browser), !installed.isEmpty(), () -> {
                         Map<String, String> choices = GboardSpacebarWebSearch.browserLabels(context);
@@ -190,7 +194,7 @@ public final class GboardLanguageSettingsFeature
                         GboardPatchesSettingsContract.showAppChoiceDialog(host, browserTitle,
                                 choices.values().toArray(new String[0]),
                                 choices.keySet().toArray(new String[0]),
-                                GboardSpacebarGestureSettings.readSearchBrowser(context),
+                                GboardSpacebarWebSearch.preferredBrowser(context, choices.keySet()),
                                 GboardSpacebarGestureSettings.hiddenBrowsers(context),
                                 value -> {
                                     boolean saved = GboardSpacebarGestureSettings.hideSearchBrowser(context, value);

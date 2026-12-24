@@ -6,6 +6,7 @@ import android.content.ComponentName;
 import android.content.Intent;
 import android.content.IntentFilter;
 import android.content.pm.ActivityInfo;
+import android.content.pm.PackageManager;
 import android.text.InputType;
 import android.view.inputmethod.BaseInputConnection;
 import android.view.inputmethod.EditorInfo;
@@ -82,7 +83,7 @@ public final class GboardSpacebarWebSearchTest {
                 return selection;
             }
         };
-        GboardSpacebarWebSearch.search(app, editor, connection, null);
+        GboardSpacebarWebSearch.search(app, GboardSpacebarWebSearch.selectedText(editor, connection, null));
     }
 
     @Test
@@ -100,7 +101,7 @@ public final class GboardSpacebarWebSearchTest {
                 Assert.assertArrayEquals(new String[] {"Google"}, labels);
                 Assert.assertArrayEquals(new String[] {google}, values);
                 Assert.assertTrue(hidden.isEmpty());
-                Assert.assertEquals("", current);
+                Assert.assertEquals(google, current);
                 consumer.accept(values[0]);
             }
         };
@@ -108,7 +109,7 @@ public final class GboardSpacebarWebSearchTest {
         GboardPatchesSettingsContract.SelectorRow picker = (GboardPatchesSettingsContract.SelectorRow)
                 feature.buildScreen(host).getSections().get(1).getItems().get(1);
         Assert.assertTrue(picker.isEnabled());
-        Assert.assertNull(picker.getCurrentValue());
+        Assert.assertEquals("Google", picker.getCurrentValue());
         picker.getAction().run();
         picker = (GboardPatchesSettingsContract.SelectorRow)
                 feature.buildScreen(host).getSections().get(1).getItems().get(1);
@@ -171,7 +172,7 @@ public final class GboardSpacebarWebSearchTest {
                     Assert.assertArrayEquals(new String[] {"test.first"}, values);
                     Assert.assertTrue(hide.test(current));
                 } else {
-                    Assert.assertEquals("", current);
+                    Assert.assertEquals("test.new", current);
                     Assert.assertTrue(hidden.contains("test.first"));
                     Assert.assertTrue(java.util.Arrays.asList(values).contains("test.new"));
                     consumer.accept("test.first");
@@ -237,13 +238,84 @@ public final class GboardSpacebarWebSearchTest {
     }
 
     @Test
-    public void unsetAndLegacySystemDefaultNeverLaunchEvenWithOneBrowser() {
+    public void automaticSelectionWorksWithoutOpeningSettingsAndRespectsHiddenApps() {
+        String google = "com.google.android.googlequicksearchbox";
         install("test.browser", null);
+        installSearchApp(google, "Google");
         search("fresh install");
-        GboardSpacebarGestureSettings.writeSearchBrowser(app, "system_default");
+        Assert.assertEquals(google, nextPackage());
         Assert.assertEquals("", GboardSpacebarGestureSettings.readSearchBrowser(app));
-        search("upgraded install");
+        app.getPackageManager().setApplicationEnabledSetting(google,
+                PackageManager.COMPONENT_ENABLED_STATE_DISABLED, 0);
+        search("disabled Google");
+        Assert.assertEquals("test.browser", nextPackage());
+        app.getPackageManager().setApplicationEnabledSetting(google,
+                PackageManager.COMPONENT_ENABLED_STATE_ENABLED, 0);
+        GboardSpacebarGestureSettings.hideSearchBrowser(app, google);
+        search("hidden Google");
+        Assert.assertEquals("test.browser", nextPackage());
+        GboardSpacebarGestureSettings.hideSearchBrowser(app, "test.browser");
+        search("all hidden");
         Assert.assertNull(Shadows.shadowOf(app).getNextStartedActivity());
+    }
+
+    private String nextPackage() {
+        Intent launch = Shadows.shadowOf(app).getNextStartedActivity();
+        Assert.assertNotNull(launch);
+        Assert.assertNotNull(launch.getComponent());
+        return launch.getComponent().getPackageName();
+    }
+
+    @Test
+    public void preferredHandlerBeatsOtherBrowsersButNeverOverridesManualChoice() {
+        install("test.zdefault", null);
+        install("test.alternate", null);
+        IntentFilter filter = new IntentFilter(Intent.ACTION_VIEW);
+        filter.addCategory(Intent.CATEGORY_DEFAULT);
+        filter.addCategory(Intent.CATEGORY_BROWSABLE);
+        filter.addDataScheme("https");
+        ComponentName preferred = new ComponentName("test.zdefault", "test.zdefault.Browser");
+        app.getPackageManager().addPreferredActivity(filter, IntentFilter.MATCH_CATEGORY_SCHEME,
+                new ComponentName[] {preferred, new ComponentName("test.alternate", "test.alternate.Browser")},
+                preferred);
+        GboardSpacebarGestureSettings.writeSearchBrowser(app, "system_default");
+        search("upgraded install");
+        Assert.assertEquals("test.zdefault", nextPackage());
+        GboardSpacebarGestureSettings.hideSearchBrowser(app, "test.zdefault");
+        search("other compatible browser");
+        Assert.assertEquals("test.alternate", nextPackage());
+        GboardSpacebarGestureSettings.writeSearchBrowser(app, "test.alternate");
+        installSearchApp("com.google.android.googlequicksearchbox", "Google");
+        search("manual override");
+        Assert.assertEquals("test.alternate", nextPackage());
+    }
+
+    @Test
+    public void combinedModeRoutesExactlyOneGestureAndIgnoresSensitiveSelections() {
+        EditText internal = new EditText(app);
+        internal.setText("one two");
+        internal.setSelection(7, 4);
+        String selected = GboardSpacebarWebSearch.selectedText(editor, null, internal);
+        Assert.assertEquals("two", selected);
+        String combined = GboardSpacebarGestureSettings.SEARCH_AND_CURSOR;
+        Assert.assertFalse(GboardSpacebarGestureSettings.useSearchGesture(
+                GboardSpacebarGestureSettings.CURSOR_CONTROL, selected));
+        Assert.assertTrue(GboardSpacebarGestureSettings.useSearchGesture(
+                GboardSpacebarGestureSettings.WEB_SEARCH, null));
+        GboardSpacebarGestureState state = new GboardSpacebarGestureState();
+        state.beginSpaceTracking(0, 0, 0, 0);
+        state.onLongPressTimeout(GboardSpacebarGestureSettings.useSearchGesture(combined, selected));
+        Assert.assertEquals(GboardSpacebarGestureState.State.CONSUMED_DRAIN, state.getState());
+        state.onUpOrCancel();
+        internal.setSelection(2);
+        selected = GboardSpacebarWebSearch.selectedText(editor, null, internal);
+        Assert.assertNull(selected);
+        state.beginSpaceTracking(0, 0, 0, 0);
+        state.onLongPressTimeout(GboardSpacebarGestureSettings.useSearchGesture(combined, selected));
+        Assert.assertEquals(GboardSpacebarGestureState.State.CURSOR_MODE, state.getState());
+        internal.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_PASSWORD);
+        internal.setSelection(0, 3);
+        Assert.assertNull(GboardSpacebarWebSearch.selectedText(editor, null, internal));
     }
 
     @Test
@@ -280,7 +352,7 @@ public final class GboardSpacebarWebSearchTest {
         EditText internal = new EditText(app);
         internal.setText("unselected");
         internal.setSelection(3);
-        GboardSpacebarWebSearch.search(app, editor, null, internal);
+        GboardSpacebarWebSearch.search(app, GboardSpacebarWebSearch.selectedText(editor, null, internal));
         Assert.assertNull(Shadows.shadowOf(app).getNextStartedActivity());
     }
 
@@ -291,7 +363,7 @@ public final class GboardSpacebarWebSearchTest {
         EditText internal = new EditText(app);
         internal.setText("one two three");
         internal.setSelection(7, 4);
-        GboardSpacebarWebSearch.search(app, editor, null, internal);
+        GboardSpacebarWebSearch.search(app, GboardSpacebarWebSearch.selectedText(editor, null, internal));
         Intent launched = Shadows.shadowOf(app).getNextStartedActivity();
         Assert.assertNotNull(launched);
         Assert.assertEquals("test.chosen", launched.getComponent().getPackageName());

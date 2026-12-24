@@ -32,7 +32,7 @@ public final class GboardLanguageSettingsFeatureTest {
     }
 
     @Test
-    public void longPressDefaultsToCursorAndOnlySearchShowsTheBrowser() {
+    public void longPressDefaultsToCursorAndBothSearchModesShowTheBrowser() {
         GboardLanguageSettingsFeature feature = new GboardLanguageSettingsFeature(context);
         GboardPatchesSettingsTestHost host = new GboardPatchesSettingsTestHost(context) {
             @Override
@@ -40,8 +40,9 @@ public final class GboardLanguageSettingsFeatureTest {
                     String current, String custom, Runnable action,
                     GboardPatchesSettingsContract.StringValueConsumer consumer) {
                 Assert.assertEquals("Spacebar Long-Press Action", title);
-                Assert.assertArrayEquals(new String[] {"Cursor Control", "Web Search"}, labels);
-                consumer.accept(values[current.equals(values[0]) ? 1 : 0]);
+                Assert.assertArrayEquals(new String[] {"Cursor Control", "Web Search",
+                        "Web Search + Cursor Control"}, labels);
+                consumer.accept(values[current.equals(values[0]) ? 1 : current.equals(values[1]) ? 2 : 0]);
             }
         };
         List<GboardPatchesSettingsContract.Row> rows =
@@ -56,6 +57,11 @@ public final class GboardLanguageSettingsFeatureTest {
         Assert.assertEquals(2, rows.size());
         selector = (GboardPatchesSettingsContract.SelectorRow) rows.get(0);
         Assert.assertEquals("Web Search", selector.getCurrentValue());
+        Assert.assertEquals("Preferred Search Browser", rows.get(1).getTitle());
+        selector.getAction().run();
+        rows = feature.buildScreen(host).getSections().get(1).getItems();
+        selector = (GboardPatchesSettingsContract.SelectorRow) rows.get(0);
+        Assert.assertEquals("Web Search + Cursor Control", selector.getCurrentValue());
         Assert.assertEquals("Preferred Search Browser", rows.get(1).getTitle());
         selector.getAction().run();
         Assert.assertEquals(1, feature.buildScreen(host).getSections().get(1).getItems().size());
